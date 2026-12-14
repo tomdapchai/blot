@@ -22,6 +22,7 @@
 - Bundle target under 3 MB; cold launch under 150 ms.
 - Test framework is swift-testing (`import Testing`, `@Test`, `#expect`); tests run with `./test.sh`, never bare `swift test` (XCTest is not installed with Command Line Tools).
 - Commit after every task.
+- UI verification uses Cap: `cap targets windows --json` to find the Blot window id, then `cap screenshot --window <id> --path <file>.png --json`. Requires Screen Recording permission for Cap; capture only the Blot window, never the whole screen. Save snapshots under `.superpowers/sdd/snapshots/`.
 
 ---
 
@@ -1613,8 +1614,8 @@ git commit -m "feat(NoteCore): delete via system Trash with failure safety"
 - Consumes: `Note`, `Block` from NoteCore.
 - Produces:
   - `public let attachmentCharacter: unichar` (0xFFFC)
-  - `public final class BlotAttachment: NSTextAttachment { public let hash: String; public var width: Double?; public init(hash:width:) }`
-  - `public enum BlockConversion { public static func attributedString(from note: Note, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString; public static func note(from storage: NSAttributedString, readOnly: Bool = false) -> Note }`
+  - `public final class BlotAttachment: NSTextAttachment { public let assetHash: String; public var width: Double?; public init(hash:width:) }`
+  - `public enum BlockConversion { public static func attributedString(from note: Note, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString; public static func note(from storage: NSAttributedString) -> Note }`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1735,7 +1736,7 @@ public enum BlockConversion {
                     blocks.append(.text(pending))
                     pending = ""
                 }
-                blocks.append(.image(hash: attachment.hash, width: attachment.width))
+                blocks.append(.image(hash: attachment.assetHash, width: attachment.width))
             } else {
                 pending += string.substring(with: range)
             }
@@ -2378,7 +2379,7 @@ public final class ImageAttachmentCell: NSTextAttachmentCell {
 
     private func displaySize() -> NSSize {
         guard let attachment = blotAttachment else { return placeholderSize }
-        guard let image = attachment.imageProvider?.thumbnail(for: attachment.hash),
+        guard let image = attachment.imageProvider?.thumbnail(for: attachment.assetHash),
               image.size.width > 0, image.size.height > 0 else {
             return placeholderSize
         }
@@ -2404,7 +2405,7 @@ public final class ImageAttachmentCell: NSTextAttachmentCell {
 
     public override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
         guard let attachment = blotAttachment,
-              let image = attachment.imageProvider?.thumbnail(for: attachment.hash) else {
+              let image = attachment.imageProvider?.thumbnail(for: attachment.assetHash) else {
             NSColor.quaternaryLabelColor.setFill()
             cellFrame.fill()
             return
@@ -2499,7 +2500,7 @@ Add to the class:
             )
             let index = characterIndexForInsertion(at: containerPoint)
             if let attachment = attachment(at: index) {
-                editorDelegate?.editor(self, requestZoom: attachment.hash)
+                editorDelegate?.editor(self, requestZoom: attachment.assetHash)
                 return
             }
         }
@@ -4620,7 +4621,7 @@ In `EditorTextView`, override `menu(for:)`:
 
     @objc public func openFullSize() {
         guard let (attachment, _) = attachmentAtCaret() else { return }
-        editorDelegate?.editor(self, requestZoom: attachment.hash)
+        editorDelegate?.editor(self, requestZoom: attachment.assetHash)
     }
 ```
 
