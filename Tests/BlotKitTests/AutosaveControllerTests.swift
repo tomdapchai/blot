@@ -77,6 +77,14 @@ final class AutosaveControllerTests {
     }
 
     @MainActor
+    @Test func FlushReportsFailure() {
+        let controller = AutosaveController(debounce: 100, periodic: 100) { false }
+        controller.markDirty()
+        #expect(controller.flush() == false)
+        #expect(controller.isDirty)
+    }
+
+    @MainActor
     @Test func FailedSaveStaysDirtyAndIsRetried() async {
         var attempts = 0
         let controller = AutosaveController(debounce: 0.05, periodic: 0.1) {

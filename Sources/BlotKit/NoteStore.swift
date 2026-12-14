@@ -1,6 +1,10 @@
 import Foundation
 import NoteCore
 
+public enum NoteStoreError: Error {
+    case notANotePackage(URL)
+}
+
 public final class NoteStore {
     public private(set) var folderURL: URL
 
@@ -28,18 +32,22 @@ public final class NoteStore {
                 continue
             }
 
-            try FileManager.default.createDirectory(
-                at: url.appendingPathComponent("assets"),
-                withIntermediateDirectories: true
-            )
-            let package = try NotePackage(url: url)
+            let package = try NotePackage.create(at: url)
             try package.save(Note(blocks: []))
             return package
         }
     }
 
     public func open(url: URL) throws -> NotePackage {
-        try NotePackage(url: url)
+        guard url.pathExtension == "note" else {
+            throw NoteStoreError.notANotePackage(url)
+        }
+        let package = try NotePackage(url: url)
+        // An existing package always has content; a fresh one is created by us.
+        guard FileManager.default.fileExists(atPath: package.contentURL.path) else {
+            throw NoteStoreError.notANotePackage(url)
+        }
+        return package
     }
 
     public static var defaultFolderURL: URL {

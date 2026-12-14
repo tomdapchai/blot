@@ -75,4 +75,21 @@ final class NoteStoreTests {
             try store.open(url: file)
         }
     }
+
+    @Test func OpenRejectsPlainFolder() throws {
+        let store = NoteStore(folderURL: root)
+        try store.ensureFolder()
+
+        let plain = root.appendingPathComponent("ordinary")
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        #expect(throws: NoteStoreError.self) {
+            try store.open(url: plain)
+        }
+
+        let emptyPackage = root.appendingPathComponent("x.note")
+        try FileManager.default.createDirectory(at: emptyPackage, withIntermediateDirectories: true)
+        #expect(throws: NoteStoreError.self) {
+            try store.open(url: emptyPackage)
+        }
+    }
 }

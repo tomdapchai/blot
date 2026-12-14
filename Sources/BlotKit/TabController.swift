@@ -91,8 +91,9 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         }
     }
 
-    public func flush() {
-        autosave?.flush()
+    @discardableResult
+    public func flush() -> Bool {
+        autosave?.flush() ?? true
     }
 
     public func teardown() {

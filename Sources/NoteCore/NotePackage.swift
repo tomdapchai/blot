@@ -67,11 +67,18 @@ public struct NotePackage: Sendable {
         // A package with no content file yet is either a brand-new note or one whose
         // content went missing. The backup, if any, is the only copy of the note left.
         guard FileManager.default.fileExists(atPath: contentURL.path) else {
-            if let backup = try? Data(contentsOf: backupURL),
-               let note = try? Note.decoded(from: backup) {
+            if FileManager.default.fileExists(atPath: backupURL.path) {
+                if let backup = try? Data(contentsOf: backupURL),
+                   let note = try? Note.decoded(from: backup) {
+                    return LoadedNote(
+                        note: note,
+                        banner: "The note file was missing; the last backup was loaded."
+                    )
+                }
                 return LoadedNote(
-                    note: note,
-                    banner: "The note file was missing; the last backup was loaded."
+                    note: Note(blocks: []),
+                    readOnly: .corrupt,
+                    banner: "A backup exists but could not be read; this note will not be modified."
                 )
             }
             return LoadedNote(note: Note(blocks: []))
@@ -98,8 +105,15 @@ public struct NotePackage: Sendable {
     private func corruptNote() -> LoadedNote {
         if let backup = try? Data(contentsOf: backupURL),
            let note = try? Note.decoded(from: backup) {
+            if quarantineCorruptContent() {
+                return LoadedNote(
+                    note: note,
+                    banner: "The note was damaged; the last backup was loaded and the damaged file was kept as content.corrupt."
+                )
+            }
             return LoadedNote(
                 note: note,
+                readOnly: .corrupt,
                 banner: "The note was damaged; the last backup was loaded."
             )
         }
@@ -108,6 +122,20 @@ public struct NotePackage: Sendable {
             readOnly: .corrupt,
             banner: "This note could not be read. It will not be modified."
         )
+    }
+
+    /// Moves the damaged `content` aside so the recovered backup can be saved.
+    /// Returns false if the move fails, in which case the note must stay read-only.
+    private func quarantineCorruptContent() -> Bool {
+        let corrupt = url.appendingPathComponent("content.corrupt")
+        guard FileManager.default.fileExists(atPath: contentURL.path) else { return true }
+        try? FileManager.default.removeItem(at: corrupt)
+        do {
+            try FileManager.default.moveItem(at: contentURL, to: corrupt)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - Save
@@ -133,7 +161,17 @@ public struct NotePackage: Sendable {
     /// new note and may be saved; a file that exists but cannot be read is not missing, and
     /// overwriting it would destroy the only copy of the note.
     private func ensureNotReadOnlyOnDisk() throws {
-        guard FileManager.default.fileExists(atPath: contentURL.path) else { return }
+        guard FileManager.default.fileExists(atPath: contentURL.path) else {
+            // A missing content with a backup that cannot be read: writing now would
+            // shadow the only remaining copy of the note with an empty file.
+            if FileManager.default.fileExists(atPath: backupURL.path) {
+                guard let backup = try? Data(contentsOf: backupURL),
+                      (try? Note.decoded(from: backup)) != nil else {
+                    throw NotePackageError.readOnly(.corrupt)
+                }
+            }
+            return
+        }
 
         let existing: Data
         do {

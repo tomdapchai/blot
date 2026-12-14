@@ -44,11 +44,14 @@ public final class AutosaveController {
         DispatchQueue.main.asyncAfter(deadline: .now() + debounce, execute: work)
     }
 
-    public func flush() {
+    @discardableResult
+    public func flush() -> Bool {
         assertMainThread()
-        guard !stopped, isDirty else { return }
+        guard !stopped else { return true }
+        guard isDirty else { return true }
         pending?.cancel()
         writeNow()
+        return !isDirty
     }
 
     public func stop() {

@@ -60,6 +60,27 @@ final class CloseTabTests {
         #expect(controller.tabs.first?.title != "Untitled 2", "and it is not the closed note")
     }
 
+    @Test func CloseRefusesWhenSaveFails() throws {
+        let store = NoteStore(folderURL: root)
+        let controller = MainWindowController(store: store)
+        let tab = controller.tabs[0]
+        let package = tab.package
+
+        // The note loaded fine, then the content on disk became unreadable, so the
+        // pending edit cannot be saved.
+        try Data("not a note".utf8).write(to: package.contentURL)
+        tab.textView.string = "unsaved words"
+        tab.editorTextDidChange(tab.textView)
+
+        controller.closeCurrentTab()
+
+        #expect(tab.flush() == false, "the pending edit is still unsaved")
+        #expect(controller.tabs.count == 1)
+        #expect(controller.tabs[0] === tab, "the tab stays open")
+        #expect(FileManager.default.fileExists(atPath: package.url.path),
+                "the note stays on disk")
+    }
+
     @Test func ClosingAnEmptyWritableUntitledNoteDeletesIt() throws {
         let store = NoteStore(folderURL: root)
         let controller = MainWindowController(store: store)

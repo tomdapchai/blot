@@ -175,6 +175,36 @@ final class NotePackageTests {
         #expect(loaded.banner != nil)
     }
 
+    @Test func RecoveredBackupCanBeSaved() throws {
+        let package = try makePackage()
+        try package.save(Note(blocks: [.text("good")]))
+        try FileManager.default.copyItem(at: package.contentURL, to: package.backupURL)
+        try Data("{ broken".utf8).write(to: package.contentURL)
+
+        let loaded = try package.load()
+        #expect(loaded.note.blocks == [.text("good")])
+        #expect(loaded.readOnly == nil, "a recovered backup is writable")
+        #expect(FileManager.default.fileExists(
+            atPath: package.url.appendingPathComponent("content.corrupt").path
+        ))
+
+        let edited = Note(blocks: [.text("edited after recovery")])
+        try package.save(edited)
+        #expect(try package.load().note.blocks == [.text("edited after recovery")])
+    }
+
+    @Test func UnreadableBackupOpensReadOnly() throws {
+        let package = try makePackage()
+        try Data("not a note".utf8).write(to: package.backupURL)
+
+        let loaded = try package.load()
+        #expect(loaded.readOnly == .corrupt)
+        #expect(throws: (any Error).self) {
+            try package.save(Note(blocks: [.text("must not shadow the backup")]))
+        }
+        #expect(!(FileManager.default.fileExists(atPath: package.contentURL.path)))
+    }
+
     @Test func CorruptContentWithoutBackupOpensEmptyReadOnly() throws {
         let package = try makePackage()
         try Data("{ broken".utf8).write(to: package.contentURL)

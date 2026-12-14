@@ -235,6 +235,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         guard tabs.indices.contains(currentIndex) else { return }
         let tab = tabs[currentIndex]
 
+        // A save that failed leaves the only copy of the note in memory: closing
+        // the tab would discard it and stop the autosave retries, so keep the tab.
+        guard tab.flush() else {
+            showBanner("Could not save this note, so it was not closed.")
+            return
+        }
+
         // The replacement is built before anything is torn down: if the notes
         // folder refuses a new note, the close is abandoned and this tab stays
         // open rather than leaving the window with no editor at all.
@@ -251,7 +258,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         let isDisposable = tab.title.hasPrefix("Untitled")
             && tab.textView.string.isEmpty
             && !tab.readOnly
-        tab.flush()
         tab.teardown()
         tabs.remove(at: currentIndex)
 
@@ -274,6 +280,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         guard tabs.indices.contains(currentIndex) else { return }
         let tab = tabs[currentIndex]
 
+        // Never move a note to the Trash while its last edits exist only in memory.
+        guard tab.flush() else {
+            showBanner("Could not save this note, so it was not moved to the Trash.")
+            return
+        }
+
         // Same rule as closing: the last tab is only given up once its
         // replacement exists.
         var replacement: TabController?
@@ -282,7 +294,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             replacement = made
         }
 
-        tab.flush()
         do {
             try Deletion.delete(contentsOf: tab.package.url)
         } catch {
@@ -385,8 +396,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             return
         }
 
+        guard tab.flush() else {
+            showBanner("Could not save this note, so it was not renamed.")
+            return
+        }
         let state = tab.captureState()
-        tab.flush()
         tab.teardown()
         do {
             try FileManager.default.moveItem(at: tab.package.url, to: destination)
