@@ -4207,6 +4207,194 @@ git commit -m "feat(BlotKit): tab strip, banner and main window"
 
 ---
 
+### Task 15b: UI check harness (Cap)
+
+**Files:**
+- Create: `Resources/demo/make_note.py`
+- Create: `uicheck.sh`
+- Modify: `Sources/BlotKit/AppDelegate.swift` (open `.note` files handed over by Finder)
+- Modify: `Sources/BlotKit/MainWindowController.swift` (accept an external note URL)
+
+**Interfaces:**
+- Consumes: `MainWindowController`, `NotePackage`, the Cap CLI.
+- Produces: `uicheck.sh [name]` → builds, seeds a demo note, launches Blot with it, captures the window to `.superpowers/sdd/snapshots/<name>.png`, quits the app.
+
+Unit tests cannot see that an inline image sits on the baseline, that the tab strip clears the traffic lights, or that a completion popup lands under the caret. This task makes "look at it" a repeatable command instead of a manual ritual, using Cap window capture (screen-level capture is never used).
+
+- [ ] **Step 1: Open notes handed over by Finder**
+
+In `Sources/BlotKit/AppDelegate.swift` add:
+
+```swift
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        guard let controller = windowController else { return }
+        for url in urls {
+            controller.openNote(at: url)
+        }
+    }
+```
+
+In `Sources/BlotKit/MainWindowController.swift`, factor the body of `openDocument` into a reusable method:
+
+```swift
+    @objc public func openNote(at url: URL) {
+        guard let package = try? store.open(url: url) else {
+            showBanner("That is not a Blot note.")
+            return
+        }
+        let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+        tab.load()
+        tab.onTextChange = { [weak self] in self?.refreshTitles() }
+        tabs.append(tab)
+        currentIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    @objc public func openDocument(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openNote(at: url)
+    }
+```
+
+- [ ] **Step 2: Write `Resources/demo/make_note.py`**
+
+```python
+#!/usr/bin/env python3
+"""Writes a .note package with text and two images, for UI checks."""
+import hashlib
+import json
+import os
+import struct
+import sys
+import zlib
+
+
+def png(width, height, rgb):
+    def chunk(tag, payload):
+        body = tag + payload
+        return struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    rows = b""
+    for y in range(height):
+        rows += b"\x00"
+        shade = 0.75 + 0.25 * (y / max(1, height - 1))
+        for _ in range(width):
+            rows += bytes(int(c * shade) for c in rgb)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(rows, 6))
+            + chunk(b"IEND", b""))
+
+
+def main():
+    root = sys.argv[1]
+    assets = os.path.join(root, "assets")
+    os.makedirs(assets, exist_ok=True)
+
+    images = (png(640, 360, (38, 166, 154)), png(320, 480, (239, 143, 61)))
+    hashes = []
+    for data in images:
+        digest = hashlib.sha256(data).hexdigest()
+        with open(os.path.join(assets, digest + ".png"), "wb") as handle:
+            handle.write(data)
+        hashes.append(digest)
+
+    note = {
+        "version": 1,
+        "blocks": [
+            {"type": "text", "text": "UI check note\n\tindented line\n"},
+            {"type": "image", "hash": hashes[0], "width": None},
+            {"type": "text", "text": "text between two images\n"},
+            {"type": "image", "hash": hashes[1], "width": 240},
+            {"type": "text", "text": "after the last image\n"},
+        ],
+    }
+    with open(os.path.join(root, "content"), "w") as handle:
+        json.dump(note, handle, indent=2)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+- [ ] **Step 3: Write `uicheck.sh`**
+
+```sh
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+
+NAME=${1:-editor}
+OUT=".superpowers/sdd/snapshots"
+mkdir -p "$OUT"
+
+./build.sh >/dev/null
+
+WORK=$(mktemp -d)
+NOTE="$WORK/UI Check.note"
+python3 Resources/demo/make_note.py "$NOTE"
+
+open -a "$PWD/Blot.app" "$NOTE"
+sleep 2
+
+python3 - "$OUT/$NAME.png" <<'CAPTURE'
+import json
+import subprocess
+import sys
+import time
+
+out = sys.argv[1]
+for _ in range(24):
+    raw = subprocess.run(["cap", "targets", "windows", "--json"],
+                         capture_output=True, text=True).stdout
+    windows = [w for w in json.loads(raw) if w.get("ownerName") == "Blot"]
+    if windows:
+        window_id = str(windows[0]["id"])
+        result = subprocess.run(
+            ["cap", "screenshot", "--window", window_id, "--path", out, "--json"],
+            capture_output=True, text=True,
+        )
+        print(result.stdout.strip() or result.stderr.strip())
+        sys.exit(0 if result.returncode == 0 else 1)
+    time.sleep(0.5)
+
+print("Blot window not found", file=sys.stderr)
+sys.exit(1)
+CAPTURE
+
+osascript -e 'tell application "Blot" to quit' >/dev/null 2>&1 || true
+echo "captured $OUT/$NAME.png"
+```
+
+- [ ] **Step 4: Run it and look at the result**
+
+Run: `chmod +x uicheck.sh && ./uicheck.sh editor`
+Expected: `captured .superpowers/sdd/snapshots/editor.png`. Open that PNG and judge:
+
+1. The two images sit under their own lines, not overlapping text, left edge aligned with the text column.
+2. The wide image is capped to the text width; the 240 pt one is narrower and keeps its aspect ratio.
+3. The tab strip clears the traffic lights and shows `UI Check`.
+4. Nothing is clipped at the window edge.
+
+- [ ] **Step 5: Fix what step 4 exposes**
+
+If an image overlaps text, adjust `ImageAttachmentCell.cellFrame` (height from the image, origin above the baseline). If the tab strip collides with the traffic lights, change the titlebar accessory's `layoutAttribute` or inset the strip. Re-run `./uicheck.sh editor` until all four checks pass, and record the final image path in your report.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add Resources/demo/make_note.py uicheck.sh Sources/BlotKit/AppDelegate.swift Sources/BlotKit/MainWindowController.swift
+git commit -m "chore: Cap-based UI check harness for visual verification"
+```
+
+---
+
 ### Task 16: Menus, preferences window, appearance
 
 **Files:**
@@ -4577,7 +4765,11 @@ bar shows Blot / File / Edit / View / Window.
 5. Tab inserts an indent, ⇧Tab removes it, ⌘] / ⌘[ indent and outdent a selection.
 6. ⌘, opens Preferences.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 8: Capture the menu bar and preferences window**
+
+Run `./uicheck.sh menus`, then while the preferences window is open capture it too (`cap targets windows --json`, then `cap screenshot --window <id> --path .superpowers/sdd/snapshots/preferences.png --json`). Judge: the menu bar shows Blot / File / Edit / View / Window; Preferences is one small window with three labelled groups, no tabs, no animation; every control is reachable without scrolling.
+
+- [ ] **Step 9: Commit**
 
 ```bash
 git add -A
@@ -4660,7 +4852,11 @@ fi
 Run: `./test.sh`
 Expected: PASS, every test from tasks 1–16.
 
-- [ ] **Step 5: Run the acceptance script from the spec**
+- [ ] **Step 5: Build the visual acceptance set**
+
+Run `./uicheck.sh acceptance` and keep the PNG. Then, with the app still open, capture the completion popup after typing three characters of a word that appears later in the note (`completion.png`), and the zoom overlay after double-clicking an image (`zoom.png`). Every capture is a single window, never the screen. Review all three images and list anything that looks wrong before running the manual checklist.
+
+- [ ] **Step 6: Run the acceptance script from the spec**
 
 Run `./build.sh && open Blot.app`, then walk the ten checks in the spec's
 "Testing → Manual acceptance script". Record the result of each with timings
@@ -4680,12 +4876,12 @@ measured by hand:
 
 Any check that fails becomes a bug task before this one is marked complete.
 
-- [ ] **Step 6: Measure the bundle**
+- [ ] **Step 7: Measure the bundle**
 
 Run: `du -sh Blot.app && ls -lh Blot.app/Contents/MacOS/Blot`
 Expected: bundle under 3 MB, executable under 2 MB.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -A
