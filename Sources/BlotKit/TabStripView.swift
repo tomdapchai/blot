@@ -45,24 +45,36 @@ public final class TabStripView: NSView {
         return NSRect(x: rect.maxX - 18, y: rect.midY - 6, width: 12, height: 12)
     }
 
+    // The strip is a bar, the active tab is the page it opens onto, and the
+    // inactive tabs are the bar again, so only the selected tab merges into the
+    // editor underneath.
+    private func stripFill() -> NSColor {
+        NSColor.underPageBackgroundColor
+    }
+
+    private func activeTabFill() -> NSColor {
+        NSColor.textBackgroundColor
+    }
+
+    private func inactiveTabFill() -> NSColor {
+        NSColor.underPageBackgroundColor
+    }
+
     public override func draw(_ dirtyRect: NSRect) {
         // The strip paints its own background across its full bounds so the tab
         // bar reads as a bar rather than a floating block: a plain fill, no
         // material, no blur.
-        NSColor.windowBackgroundColor.setFill()
+        stripFill().setFill()
         bounds.fill()
 
         for (index, title) in titles.enumerated() {
             let rect = tabRect(index)
             let isSelected = index == selectedIndex
-            // `textBackgroundColor` equals the strip's own background in both
-            // appearances, which made the selected tab invisible; the
-            // unemphasized selection colour is a tab: darker than the bar in
-            // light mode, lighter in dark mode.
-            (isSelected
-                ? NSColor.unemphasizedSelectedContentBackgroundColor
-                : NSColor.windowBackgroundColor).setFill()
-            rect.insetBy(dx: 0, dy: 2).fill()
+            // The active tab is the page colour, so it joins the editor below;
+            // the bar behind it is the greyer `underPageBackgroundColor`. An
+            // inactive tab keeps the bar's colour and is separated by a hairline.
+            (isSelected ? activeTabFill() : inactiveTabFill()).setFill()
+            rect.fill()
 
             if index > 0 {
                 NSColor.separatorColor.setFill()

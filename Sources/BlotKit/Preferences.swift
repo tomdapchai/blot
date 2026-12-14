@@ -36,11 +36,13 @@ public final class Preferences {
     }
 
     public enum Appearance: String {
-        case system, light, dark
+        /// Light by default: Blot follows the reference editor, whose light UI is
+        /// the intended look. Dark and System stay available.
+        case light, dark, system
     }
 
     public var appearance: Appearance {
-        get { Appearance(rawValue: defaults.string(forKey: "appearance") ?? "system") ?? .system }
+        get { Appearance(rawValue: defaults.string(forKey: "appearance") ?? "light") ?? .light }
         set { defaults.set(newValue.rawValue, forKey: "appearance") }
     }
 }
