@@ -20,6 +20,7 @@ public struct LoadedNote: Sendable {
 public enum NotePackageError: Error {
     case notADirectory(URL)
     case assetMissing(String)
+    case readOnly(ReadOnlyReason)
 }
 
 public struct NotePackage: Sendable {
@@ -62,8 +63,16 @@ public struct NotePackage: Sendable {
     // MARK: - Load
 
     public func load() throws -> LoadedNote {
-        // A package with no content file yet is a brand-new note, not a damaged one.
+        // A package with no content file yet is either a brand-new note or one whose
+        // content went missing. The backup, if any, is the only copy of the note left.
         guard FileManager.default.fileExists(atPath: contentURL.path) else {
+            if let backup = try? Data(contentsOf: backupURL),
+               let note = try? Note.decoded(from: backup) {
+                return LoadedNote(
+                    note: note,
+                    banner: "The note file was missing; the last backup was loaded."
+                )
+            }
             return LoadedNote(note: Note(blocks: []))
         }
         // An unreadable content file is treated exactly like a corrupt one: the note is
@@ -103,6 +112,11 @@ public struct NotePackage: Sendable {
     // MARK: - Save
 
     public func save(_ note: Note) throws {
+        // Read-only is enforced here, from what is on disk right now, not from whatever a
+        // caller remembers loading: saving over a corrupt or future-version note would
+        // destroy the only copy of it.
+        try ensureNotReadOnlyOnDisk()
+
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: assetsURL, withIntermediateDirectories: true)
 
@@ -112,6 +126,19 @@ public struct NotePackage: Sendable {
         // Only reachable once the new content is on disk: a failed save leaves the
         // images it never wrote into a note untouched.
         try garbageCollectAssets(referenced: Set(note.imageHashes))
+    }
+
+    /// Refuses to write over a `content` file this build cannot read. A missing file is a
+    /// new note and may be saved.
+    private func ensureNotReadOnlyOnDisk() throws {
+        guard let existing = try? Data(contentsOf: contentURL) else { return }
+        do {
+            _ = try Note.decoded(from: existing)
+        } catch NoteDecodeError.newerVersion(let version) {
+            throw NotePackageError.readOnly(.newerVersion(version))
+        } catch {
+            throw NotePackageError.readOnly(.corrupt)
+        }
     }
 
     /// Keeps one copy of the previous content when the note is about to lose most of its
@@ -125,26 +152,36 @@ public struct NotePackage: Sendable {
         let after = note.textLength
         let shrunkByMoreThan80Percent = Double(after) < Double(before) * 0.2
         guard shrunkByMoreThan80Percent, before - after > 500 else { return }
-        try? FileManager.default.removeItem(at: backupURL)
-        try? FileManager.default.copyItem(at: contentURL, to: backupURL)
+        // The guard has decided a backup is required, so failing to write it must abort
+        // the save: the user's text would be unrecoverable otherwise.
+        if FileManager.default.fileExists(atPath: backupURL.path) {
+            try FileManager.default.removeItem(at: backupURL)
+        }
+        try FileManager.default.copyItem(at: contentURL, to: backupURL)
     }
 
     /// Writes `destination.tmp`, forces it to disk, then renames it over `destination`.
-    /// A failure at any point leaves the previous `destination` in place.
+    /// A failure at any point leaves the previous `destination` in place and removes the
+    /// temporary file rather than leaving it behind.
     private func atomicWrite(_ data: Data, to destination: URL) throws {
         let temporary = destination.deletingLastPathComponent()
             .appendingPathComponent(destination.lastPathComponent + ".tmp")
         try? FileManager.default.removeItem(at: temporary)
-        try data.write(to: temporary)
+        do {
+            try data.write(to: temporary)
 
-        let handle = try FileHandle(forWritingTo: temporary)
-        try handle.synchronize()
-        try handle.close()
+            let handle = try FileHandle(forWritingTo: temporary)
+            try handle.synchronize()
+            try handle.close()
 
-        if FileManager.default.fileExists(atPath: destination.path) {
-            _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
-        } else {
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
+            } else {
+                try FileManager.default.moveItem(at: temporary, to: destination)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
         }
     }
 

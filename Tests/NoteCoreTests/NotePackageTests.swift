@@ -166,4 +166,98 @@ final class NotePackageTests {
         let loaded = try package.load()
         #expect(loaded.readOnly == .newerVersion(2))
     }
+
+    @Test func SaveRefusesCorruptContent() throws {
+        let package = try makePackage()
+        let broken = Data("{ broken".utf8)
+        try broken.write(to: package.contentURL)
+
+        do {
+            try package.save(Note(blocks: [.text("clobber")]))
+            Issue.record("saving over corrupt content must be refused")
+        } catch let NotePackageError.readOnly(reason) {
+            #expect(reason == .corrupt)
+        }
+        #expect(try Data(contentsOf: package.contentURL) == broken)
+    }
+
+    @Test func SaveRefusesNewerVersion() throws {
+        let package = try makePackage()
+        let future = Data(#"{"version":2,"blocks":[{"type":"text","text":"future"}]}"#.utf8)
+        try future.write(to: package.contentURL)
+
+        do {
+            try package.save(Note(blocks: [.text("clobber")]))
+            Issue.record("saving over a newer version's content must be refused")
+        } catch let NotePackageError.readOnly(reason) {
+            #expect(reason == .newerVersion(2))
+        }
+        #expect(try Data(contentsOf: package.contentURL) == future)
+    }
+
+    @Test func MissingContentRecoversFromBackup() throws {
+        let package = try makePackage()
+        try package.save(Note(blocks: [.text("only copy")]))
+        try FileManager.default.copyItem(at: package.contentURL, to: package.backupURL)
+        try FileManager.default.removeItem(at: package.contentURL)
+
+        let loaded = try package.load()
+        #expect(loaded.note.blocks == [.text("only copy")])
+        #expect(loaded.banner != nil)
+    }
+
+    @Test func FailedWriteLeavesNoTempFile() throws {
+        let package = try makePackage()
+        let original = Note(blocks: [.text("original")])
+        try package.save(original)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: package.url.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: package.url.path)
+        }
+        #expect(throws: (any Error).self) {
+            try package.save(Note(blocks: [.text("replacement")]))
+        }
+        let temporary = package.url.appendingPathComponent("content.tmp")
+        #expect(!(FileManager.default.fileExists(atPath: temporary.path)))
+        #expect(try package.load().note == original)
+    }
+
+    @Test func RenameFailureRemovesTempFile() throws {
+        // A read-only package directory stops the temp file from ever being created, so it
+        // cannot exercise the cleanup path. An immutable `content` file lets the temp file
+        // be written and synced but makes the rename over `content` fail, which leaves a
+        // temp file that must be cleaned up.
+        let package = try makePackage()
+        let original = Note(blocks: [.text("original")])
+        try package.save(original)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: package.contentURL.path)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: package.contentURL.path)
+        }
+
+        #expect(throws: (any Error).self) {
+            try package.save(Note(blocks: [.text("replacement")]))
+        }
+        #expect(!(FileManager.default.fileExists(atPath: package.url.appendingPathComponent("content.tmp").path)))
+        #expect(try package.load().note == original)
+    }
+
+    @Test func ShrinkGuardAbortsSaveWhenBackupCannotBeWritten() throws {
+        // Once the guard decides a backup is required, being unable to write it must abort
+        // the save: a successful save here would destroy the only copy of the text.
+        let package = try makePackage()
+        let long = String(repeating: "a", count: 2000)
+        try package.save(Note(blocks: [.text(long)]))
+        try Data("locked".utf8).write(to: package.backupURL)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: package.backupURL.path)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: package.backupURL.path)
+        }
+
+        #expect(throws: (any Error).self) {
+            try package.save(Note(blocks: [.text("tiny")]))
+        }
+        #expect(try package.load().note.blocks == [.text(long)])
+    }
 }
