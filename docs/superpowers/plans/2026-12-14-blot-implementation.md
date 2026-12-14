@@ -310,14 +310,14 @@ import Testing
 @testable import NoteCore
 
 final class NoteTests {
-    func testRoundTripPreservesTextExactly() throws {
+    @Test func RoundTripPreservesTextExactly() throws {
         let text = "xin chào 👋\n\ttabbed line\n  spaces\n"
         let note = Note(blocks: [.text(text)])
         let decoded = try Note.decoded(from: note.encoded())
         #expect(decoded == note)
     }
 
-    func testRoundTripWithImagesBetweenText() throws {
+    @Test func RoundTripWithImagesBetweenText() throws {
         let note = Note(blocks: [
             .text("before\n"),
             .image(hash: "abc123", width: nil),
@@ -328,7 +328,7 @@ final class NoteTests {
         #expect(decoded == note)
     }
 
-    func testEncodedShapeIsReadableJSON() throws {
+    @Test func EncodedShapeIsReadableJSON() throws {
         let note = Note(blocks: [.text("hi"), .image(hash: "h", width: 200)])
         let json = try JSONSerialization.jsonObject(with: note.encoded()) as? [String: Any]
         #expect(json?["version"] as? Int == 1)
@@ -341,7 +341,7 @@ final class NoteTests {
         #expect(blocks?[1]["width"] as? Double == 200)
     }
 
-    func testNilWidthOmitsKeyOrWritesNull() throws {
+    @Test func NilWidthOmitsKeyOrWritesNull() throws {
         let note = Note(blocks: [.image(hash: "h", width: nil)])
         let decoded = try Note.decoded(from: note.encoded())
         #expect(decoded == note)
@@ -511,7 +511,7 @@ public extension Note {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `./test.sh --filter NoteTests`
-Expected: PASS, 8 tests.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -557,7 +557,7 @@ final class AssetsTests {
         #expect(Assets.fileName(for: "abc") == "abc.png")
     }
 
-    func testDownscaleLeavesSmallPNGAlone() throws {
+    @Test func DownscaleLeavesSmallPNGAlone() throws {
         let png = try TestImages.solid(width: 100, height: 50)
         switch try ImageDownscale.fit(png, maxDimension: 4000) {
         case .unchanged(let data):
@@ -567,7 +567,7 @@ final class AssetsTests {
         }
     }
 
-    func testDownscaleShrinksLargePNGPreservingAspect() throws {
+    @Test func DownscaleShrinksLargePNGPreservingAspect() throws {
         let png = try TestImages.solid(width: 5000, height: 2500)
         switch try ImageDownscale.fit(png, maxDimension: 4000) {
         case .unchanged:
@@ -737,35 +737,35 @@ final class NotePackageTests {
         try NotePackage.create(at: root.appendingPathComponent(name))
     }
 
-    func testCreateMakesPackageDirectory() throws {
+    @Test func CreateMakesPackageDirectory() throws {
         let package = try makePackage()
         #expect(FileManager.default.fileExists(atPath: package.url.path))
         #expect(package.name == "Test")
         #expect(package.url.pathExtension == "note")
     }
 
-    func testLoadOfEmptyPackageReturnsEmptyNote() throws {
+    @Test func LoadOfEmptyPackageReturnsEmptyNote() throws {
         let package = try makePackage()
         let loaded = try package.load()
         #expect(loaded.note.blocks == [])
         #expect(loaded.readOnly == nil)
     }
 
-    func testSaveThenLoadRoundTrips() throws {
+    @Test func SaveThenLoadRoundTrips() throws {
         let package = try makePackage()
         let note = Note(blocks: [.text("hello\n"), .image(hash: "x", width: 300)])
         try package.save(note)
         #expect(try package.load().note == note)
     }
 
-    func testSaveWritesNoTemporaryFile() throws {
+    @Test func SaveWritesNoTemporaryFile() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text("a")]))
         let names = try FileManager.default.contentsOfDirectory(atPath: package.url.path)
         #expect(names.sorted() == ["assets", "content"])
     }
 
-    func testSaveIsAtomicWhenDirectoryIsReadOnly() throws {
+    @Test func SaveIsAtomicWhenDirectoryIsReadOnly() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text("original")]))
         let before = try Data(contentsOf: package.contentURL)
@@ -781,7 +781,7 @@ final class NotePackageTests {
         #expect(try Data(contentsOf: package.contentURL) == before)
     }
 
-    func testShrinkGuardWritesBackup() throws {
+    @Test func ShrinkGuardWritesBackup() throws {
         let package = try makePackage()
         let long = String(repeating: "a", count: 2000)
         try package.save(Note(blocks: [.text(long)]))
@@ -791,21 +791,21 @@ final class NotePackageTests {
         #expect(backup.blocks == [.text(long)])
     }
 
-    func testShrinkGuardIgnoresSmallReductions() throws {
+    @Test func ShrinkGuardIgnoresSmallReductions() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text(String(repeating: "a", count: 1000))]))
         try package.save(Note(blocks: [.text(String(repeating: "a", count: 900))]))
         #expect(!(FileManager.default.fileExists(atPath: package.backupURL.path)))
     }
 
-    func testShrinkGuardIgnoresShrinkBelowCharacterThreshold() throws {
+    @Test func ShrinkGuardIgnoresShrinkBelowCharacterThreshold() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text(String(repeating: "a", count: 400))]))
         try package.save(Note(blocks: [.text("")]))
         #expect(!(FileManager.default.fileExists(atPath: package.backupURL.path)))
     }
 
-    func testWriteAssetIsContentAddressedAndIdempotent() throws {
+    @Test func WriteAssetIsContentAddressedAndIdempotent() throws {
         let package = try makePackage()
         let data = Data("png-bytes".utf8)
         let first = try package.writeAsset(data)
@@ -816,7 +816,7 @@ final class NotePackageTests {
         #expect(listing == ["\(first).png"])
     }
 
-    func testSaveGarbageCollectsUnreferencedAssets() throws {
+    @Test func SaveGarbageCollectsUnreferencedAssets() throws {
         let package = try makePackage()
         let kept = try package.writeAsset(Data("kept".utf8))
         let orphan = try package.writeAsset(Data("orphan".utf8))
@@ -825,7 +825,7 @@ final class NotePackageTests {
         #expect(!(package.assetExists(hash: orphan)))
     }
 
-    func testGCIsSkippedWhenSaveFails() throws {
+    @Test func GCIsSkippedWhenSaveFails() throws {
         let package = try makePackage()
         let kept = try package.writeAsset(Data("kept".utf8))
         let orphan = try package.writeAsset(Data("orphan".utf8))
@@ -841,7 +841,7 @@ final class NotePackageTests {
         #expect(package.assetExists(hash: orphan))
     }
 
-    func testCorruptContentFallsBackToBackup() throws {
+    @Test func CorruptContentFallsBackToBackup() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text("good")]))
         try package.save(Note(blocks: [.text("good")]))
@@ -854,7 +854,7 @@ final class NotePackageTests {
         #expect(loaded.banner != nil)
     }
 
-    func testCorruptContentWithoutBackupOpensEmptyReadOnly() throws {
+    @Test func CorruptContentWithoutBackupOpensEmptyReadOnly() throws {
         let package = try makePackage()
         try Data("{ broken".utf8).write(to: package.contentURL)
         let loaded = try package.load()
@@ -862,7 +862,7 @@ final class NotePackageTests {
         #expect(loaded.note.blocks == [])
     }
 
-    func testNewerVersionOpensReadOnly() throws {
+    @Test func NewerVersionOpensReadOnly() throws {
         let package = try makePackage()
         try #"{"version":2,"blocks":[{"type":"text","text":"future"}]}"#
             .data(using: .utf8)!
@@ -1518,7 +1518,7 @@ final class DeletionTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testDeleteMovesPackageWithoutCopying() throws {
+    @Test func DeleteMovesPackageWithoutCopying() throws {
         let package = try NotePackage.create(at: root.appendingPathComponent("Note.note"))
         try package.save(Note(blocks: [.text("hello")]))
 
@@ -1534,7 +1534,7 @@ final class DeletionTests {
         #expect(FileManager.default.fileExists(atPath: trash.path))
     }
 
-    func testFailedDeleteLeavesPackageInPlace() throws {
+    @Test func FailedDeleteLeavesPackageInPlace() throws {
         let package = try NotePackage.create(at: root.appendingPathComponent("Note.note"))
         try package.save(Note(blocks: [.text("hello")]))
 
@@ -1545,7 +1545,7 @@ final class DeletionTests {
         #expect(try package.load().note.blocks == [.text("hello")])
     }
 
-    func testSystemTrashReportsResultingURL() throws {
+    @Test func SystemTrashReportsResultingURL() throws {
         let file = root.appendingPathComponent("throwaway-\(UUID().uuidString).txt")
         try Data("x".utf8).write(to: file)
         let moved = try SystemTrash().moveToTrash(file)
@@ -2253,7 +2253,7 @@ final class ImageCacheTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testThumbnailIsDownsampledButFullImageIsNot() throws {
+    @Test func ThumbnailIsDownsampledButFullImageIsNot() throws {
         let packageURL = root.appendingPathComponent("N.note")
         let package = try NotePackage(url: packageURL)
         let assetName = try #require(
@@ -2275,7 +2275,7 @@ final class ImageCacheTests {
         #expect(cache.fullImage(hash: "does-not-exist") == nil)
     }
 
-    func testThumbnailIsCached() throws {
+    @Test func ThumbnailIsCached() throws {
         let packageURL = root.appendingPathComponent("N.note")
         let package = try NotePackage(url: packageURL)
         let assetName = try #require(
@@ -3150,7 +3150,7 @@ final class NoteStoreTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func testEnsureFolderCreatesDirectory() throws {
+    @Test func EnsureFolderCreatesDirectory() throws {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()
         var isDirectory: ObjCBool = false
@@ -3158,7 +3158,7 @@ final class NoteStoreTests {
         #expect(isDirectory.boolValue)
     }
 
-    func testCreateUntitledNumbersCollisions() throws {
+    @Test func CreateUntitledNumbersCollisions() throws {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()
         let first = try store.createUntitled()
@@ -3169,14 +3169,14 @@ final class NoteStoreTests {
         #expect(third.name == "Untitled 3")
     }
 
-    func testCreateUntitledWritesAnEmptyReadableNote() throws {
+    @Test func CreateUntitledWritesAnEmptyReadableNote() throws {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()
         let package = try store.createUntitled()
         #expect(try package.load().note.blocks == [])
     }
 
-    func testOpenRejectsNonPackage() throws {
+    @Test func OpenRejectsNonPackage() throws {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()
         let file = root.appendingPathComponent("plain.note")
@@ -3397,7 +3397,7 @@ final class TabControllerTests {
         return tab
     }
 
-    func testLoadPutsNoteTextInTextView() throws {
+    @Test func LoadPutsNoteTextInTextView() throws {
         let package = try NotePackage.create(at: root.appendingPathComponent("N.note"))
         try package.save(Note(blocks: [.text("hello\n")]))
         let tab = TabController(package: package, fontSize: 13, readOnly: false)
@@ -3405,13 +3405,13 @@ final class TabControllerTests {
         #expect(tab.textView.string == "hello\n")
     }
 
-    func testSaveNowPersistsEdits() throws {
+    @Test func SaveNowPersistsEdits() throws {
         let tab = try makeTab(text: "edited")
         tab.saveNow()
         #expect(try tab.package.load().note.blocks == [.text("edited")])
     }
 
-    func testStoredImageIsDownscaledAndWrittenAsAsset() throws {
+    @Test func StoredImageIsDownscaledAndWrittenAsAsset() throws {
         let tab = try makeTab()
         let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 5000, pixelsHigh: 2500,
@@ -3431,7 +3431,7 @@ final class TabControllerTests {
         #expect(max(size.0, size.1) == 4000)
     }
 
-    func testReadOnlyTabDoesNotWrite() throws {
+    @Test func ReadOnlyTabDoesNotWrite() throws {
         let package = try NotePackage.create(at: root.appendingPathComponent("RO.note"))
         try package.save(Note(blocks: [.text("keep")]))
         let tab = TabController(package: package, fontSize: 13, readOnly: true)
@@ -3442,7 +3442,7 @@ final class TabControllerTests {
         #expect(!(tab.textView.isEditable))
     }
 
-    func testStateRoundTrip() throws {
+    @Test func StateRoundTrip() throws {
         let tab = try makeTab(text: "abcdef")
         tab.textView.setSelectedRange(NSRange(location: 2, length: 3))
         tab.fontSize = 18
