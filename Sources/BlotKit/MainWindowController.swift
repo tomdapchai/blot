@@ -19,12 +19,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
 
     public init(store: NoteStore) {
         self.store = store
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
+        let harness = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] != nil
+        let frame = NSRect(x: 0, y: 0, width: 960, height: 640)
+        let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let window: NSWindow = harness
+            ? CaptureWindow(contentRect: frame, styleMask: mask, backing: .buffered, defer: false)
+            : NSWindow(contentRect: frame, styleMask: mask, backing: .buffered, defer: false)
         window.animationBehavior = .none
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -32,10 +32,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         // A capture run (uicheck.sh sets BLOT_SUPPORT_DIR) uses a fixed frame:
         // the demo note has to fit in one capture, and the user's saved window
         // size must neither leak into that capture nor be overwritten by it.
-        if ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] == nil {
+        // The height comes from the harness because it is a property of the
+        // demo note; a note taller than the display is why capture runs get a
+        // `CaptureWindow`, which AppKit is not allowed to shrink to the screen.
+        if !harness {
             window.setFrameAutosaveName("BlotMainWindow")
         } else {
-            window.setContentSize(NSSize(width: 960, height: 880))
+            let height = Double(ProcessInfo.processInfo.environment["BLOT_WINDOW_HEIGHT"] ?? "") ?? 880
+            window.setContentSize(NSSize(width: 960, height: height))
         }
         super.init(window: window)
         window.delegate = self
@@ -184,14 +188,38 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         }
     }
 
+    /// The single tab a launch leaves behind: an empty untitled note nobody has
+    /// touched. Opening a note reuses that slot instead of adding beside it, so
+    /// one file opened from Finder does not leave a second, empty tab.
+    private var isDisposablePlaceholder: Bool {
+        guard tabs.count == 1, let tab = tabs.first else { return false }
+        return tab.title.hasPrefix("Untitled")
+            && tab.textView.string.isEmpty
+            && !tab.readOnly
+    }
+
     @objc public func openNote(at url: URL) {
         guard let package = try? store.open(url: url) else {
             showBanner("That is not a Blot note.")
             return
         }
+
+        let placeholder = isDisposablePlaceholder ? tabs.first : nil
         let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
         tab.load()
         tab.onTextChange = { [weak self] in self?.refreshTitles() }
+        tab.onSaveError = { [weak self] message in self?.showBanner(message) }
+
+        if let placeholder {
+            placeholder.teardown()
+            // Same rule as closing a tab: only an empty `Untitled…` note is
+            // removed from disk. A named note or one with text is never deleted.
+            if placeholder.title.hasPrefix("Untitled") {
+                try? FileManager.default.removeItem(at: placeholder.package.url)
+            }
+            tabs.removeAll()
+        }
+
         tabs.append(tab)
         currentIndex = tabs.count - 1
         showCurrentTab()
@@ -393,6 +421,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             onAppearanceChange?()
+        }
+    }
+
+    /// A window that may be taller than the screen. A capture run needs the
+    /// whole demo note in one frame and the note is taller than this display's
+    /// visible area; a normal launch keeps AppKit's clamping.
+    private final class CaptureWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+            frameRect
         }
     }
 
