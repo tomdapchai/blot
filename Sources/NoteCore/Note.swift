@@ -35,6 +35,12 @@ public struct Note: Equatable, Sendable {
 
 // MARK: - Wire format
 
+// Read before anything else: the version lives at the top level, and it must be judged before
+// the blocks are interpreted, because a newer note may use block shapes this build cannot parse.
+private struct VersionProbe: Decodable {
+    let version: Int
+}
+
 private struct WireNote: Codable {
     var version: Int
     var blocks: [WireBlock]
@@ -99,14 +105,20 @@ public extension Note {
     }
 
     static func decoded(from data: Data) throws -> Note {
+        let probe: VersionProbe
+        do {
+            probe = try JSONDecoder().decode(VersionProbe.self, from: data)
+        } catch {
+            throw NoteDecodeError.malformed(String(describing: error))
+        }
+        if probe.version > Note.currentVersion {
+            throw NoteDecodeError.newerVersion(probe.version)
+        }
         let wire: WireNote
         do {
             wire = try JSONDecoder().decode(WireNote.self, from: data)
         } catch {
             throw NoteDecodeError.malformed(String(describing: error))
-        }
-        if wire.version > Note.currentVersion {
-            throw NoteDecodeError.newerVersion(wire.version)
         }
         return Note(blocks: wire.blocks.map { block in
             switch block {

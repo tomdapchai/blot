@@ -10,6 +10,31 @@ final class NoteTests {
         #expect(decoded == note)
     }
 
+    @Test func testRoundTripPreservesCJKText() throws {
+        let text = "日本語のメモ\n中文备注\n"
+        let note = Note(blocks: [.text(text)])
+        let decoded = try Note.decoded(from: note.encoded())
+        #expect(decoded == note)
+    }
+
+    @Test func testRoundTripWithLeadingImage() throws {
+        let note = Note(blocks: [
+            .image(hash: "lead", width: nil),
+            .text("x"),
+        ])
+        let decoded = try Note.decoded(from: note.encoded())
+        #expect(decoded == note)
+    }
+
+    @Test func testRoundTripWithTrailingImage() throws {
+        let note = Note(blocks: [
+            .text("x"),
+            .image(hash: "trail", width: 320),
+        ])
+        let decoded = try Note.decoded(from: note.encoded())
+        #expect(decoded == note)
+    }
+
     @Test func testRoundTripWithImagesBetweenText() throws {
         let note = Note(blocks: [
             .text("before\n"),
@@ -52,6 +77,16 @@ final class NoteTests {
 
     @Test func NewerVersionIsRejected() {
         let data = #"{"version":2,"blocks":[{"type":"text","text":"future"}]}"#.data(using: .utf8)!
+        #expect(throws: NoteDecodeError.newerVersion(2)) {
+            try Note.decoded(from: data)
+        }
+    }
+
+    @Test func NewerVersionIsRejectedBeforeBlocksAreDecoded() {
+        // A v2 note may use block shapes this build cannot parse. The version check must win,
+        // otherwise a future note looks corrupt instead of "too new" and the user might
+        // "repair" it by overwriting a file written by a newer Blot.
+        let data = #"{"version":2,"blocks":[{"type":"video","src":"x"}]}"#.data(using: .utf8)!
         #expect(throws: NoteDecodeError.newerVersion(2)) {
             try Note.decoded(from: data)
         }
