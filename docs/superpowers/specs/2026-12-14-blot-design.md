@@ -206,19 +206,23 @@ Display:
   lazily on first draw and cached per hash in a small LRU. The full-resolution
   file is never loaded into memory for ordinary display.
 - Default width is the intrinsic size capped to the text container width minus
-  insets. A resize handle appears on the image's right edge when the caret is on
-  that line; dragging sets `width` while preserving aspect ratio.
-- Double-click opens an in-window sheet showing the full-resolution image fitted
-  to the window, with ⌘+ for 100% and Esc to close. No animation.
+  insets. With the caret on the image's line, ⌥← / ⌥→ shrink and grow the
+  attachment by 10% steps while preserving aspect ratio; the chosen width is
+  stored in `width`. Dragging the right edge is a follow-up, not v1.
+- Double-click opens an in-window overlay showing the full-resolution image
+  fitted to the window, with ⌘+ for 100% and Esc to close. An overlay rather
+  than a sheet, because sheets animate.
 
 Deleting an image block deletes the attachment character; the asset file becomes
 an orphan and is removed on the next successful save.
 
 ## 11. Word completion
 
-- An index of word → occurrence count, rebuilt per paragraph. When a paragraph
-  changes, subtract the words of its previous text and add the words of its new
-  text, so cost per keystroke is independent of note size.
+- An index of word → occurrence count. It is rebuilt from the whole document
+  **150 ms after typing stops**, never on the keystroke path. A full rebuild of a
+  300 KB note costs ~2 ms, so between keystrokes it is invisible, while a
+  per-paragraph incremental index would need paragraph identities that survive
+  newline insertion and would be far more code for no user-visible gain.
 - Word rule: a run of letters, digits and underscores, length ≥ 2, compared
   case-insensitively, with the most common original casing suggested.
 - Trigger: after 2+ characters of the current word, show candidates sorted by
@@ -311,29 +315,36 @@ Sources/NoteCore/            // Foundation only, no AppKit
     Note.swift               // Note, Block, JSON codec
     NotePackage.swift        // load, atomic save, orphan GC, shrink guard
     Assets.swift             // hashing, asset paths, image downscale helpers
-    WordIndex.swift          // per-paragraph incremental index
+    WordIndex.swift          // debounced word index over the whole document
     Indenting.swift          // tab / dedent / outdent transforms
     Deletion.swift           // move to system Trash, failure handling
-Sources/BlotApp/             // AppKit
-    main.swift
-    AppDelegate.swift
-    MainWindowController.swift
+Sources/BlotKit/             // AppKit, testable without a window
+    EditorTextView.swift     // paste routing, key handling, indent actions
+    BlockConversion.swift    // Note blocks ⇄ NSAttributedString
+    ImageAttachment.swift    // attachment cell, thumbnail cache
+    ImagePaste.swift         // pasteboard → PNG → asset
+    ImageOverlay.swift       // full-resolution viewer
+    CompletionController.swift
+    AutosaveController.swift
     TabStripView.swift
     TabController.swift      // one tab: text view, saved state
-    EditorTextView.swift     // paste routing, key handling
-    ImageAttachment.swift    // attachment cell, thumbnail cache, resize handle
-    ImageZoomSheet.swift
-    CompletionPanel.swift
+    MainWindowController.swift
     Preferences.swift
     Theme.swift
+    Menus.swift
+    Session.swift
+Sources/blot/                // executable shell
+    main.swift
 Tests/NoteCoreTests/
+Tests/BlotKitTests/
 Resources/Info.plist
 build.sh
 ```
 
-The split matters: everything that can corrupt a note lives in `NoteCore` with
-no AppKit dependency, so it is testable with `swift test` on a machine with no
-Xcode IDE.
+`BlotKit` is a library rather than part of the executable so AppKit-dependent
+code (block conversion, paste extraction, indent actions on a real text view)
+can be unit-tested with `swift test`; SwiftPM cannot test an executable target
+reliably. `Sources/blot/main.swift` is a five-line shell that starts the app.
 
 ## 15. Build
 
@@ -361,8 +372,9 @@ Unit tests in `NoteCoreTests`:
 - Hash dedupe: two identical pastes produce one asset file and two references.
 - Shrink guard: a 90% / 600-character reduction creates `content.bak`; a 40%
   reduction does not.
-- Word index: incremental updates produce exactly the same result as a full
-  rebuild over random edit sequences.
+- Word index: a rebuild over random text reproduces the same counts as a naive
+  line-by-line tally; suggestions are case-insensitive, ranked by count then
+  alphabetically, and never include words shorter than 2 characters.
 - Indent: Tab, ⇧Tab and ⌘[ / ⌘] on empty selections, single lines, multi-line
   selections, already-indented lines, and lines indented with spaces.
 - Failure handling: unparsable `content` opens read-only and is never
