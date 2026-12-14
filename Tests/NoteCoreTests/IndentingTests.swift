@@ -60,6 +60,25 @@ final class IndentingTests {
         #expect(result.text == "  x")
     }
 
+    // MARK: - Change lists for in-place application
+
+    @Test func IndentReportsOneInsertionPerLine() {
+        let result = Indenting.indent("a\nb", selection: NSRange(location: 0, length: 3))
+        #expect(result.changes == [
+            IndentChange(location: 0, removedLength: 0, inserted: "\t"),
+            IndentChange(location: 2, removedLength: 0, inserted: "\t"),
+        ])
+    }
+
+    @Test func OutdentReportsOneRemovalPerIndentedLine() {
+        let result = Indenting.outdent("\ta\n\tb\nc", selection: NSRange(location: 0, length: 6))
+        #expect(result.text == "a\nb\nc")
+        #expect(result.changes == [
+            IndentChange(location: 0, removedLength: 1, inserted: ""),
+            IndentChange(location: 3, removedLength: 1, inserted: ""),
+        ])
+    }
+
     // MARK: - Added beyond the brief
 
     @Test func IndentKeepsUTF16OffsetsAcrossEmoji() {

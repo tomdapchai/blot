@@ -1,12 +1,34 @@
 import Foundation
 
+/// One in-place edit made by `Indenting`, described against the *original* text
+/// so a caller holding an attributed string can apply it without replacing the
+/// whole storage (which would destroy attachments and their attributes).
+public struct IndentChange: Equatable {
+    /// Location in the *original* text, in UTF-16 units.
+    public var location: Int
+    /// Characters removed at that location (0 for a pure insertion).
+    public var removedLength: Int
+    /// Text inserted at that location.
+    public var inserted: String
+
+    public init(location: Int, removedLength: Int, inserted: String) {
+        self.location = location
+        self.removedLength = removedLength
+        self.inserted = inserted
+    }
+}
+
 public struct TextEdit: Equatable {
     public var text: String
     public var selection: NSRange
+    /// The same edit as `text`, expressed as ascending edits against the original
+    /// text. Empty when the caller should fall back to replacing everything.
+    public var changes: [IndentChange]
 
-    public init(text: String, selection: NSRange) {
+    public init(text: String, selection: NSRange, changes: [IndentChange] = []) {
         self.text = text
         self.selection = selection
+        self.changes = changes
     }
 }
 
@@ -21,7 +43,9 @@ public enum Indenting {
 
         let mutable = NSMutableString(string: text)
         var inserted = 0
+        var changes: [IndentChange] = []
         for line in lines {
+            changes.append(IndentChange(location: line, removedLength: 0, inserted: "\t"))
             let location = line + inserted
             mutable.insert("\t", at: location)
             inserted += 1
@@ -32,7 +56,8 @@ public enum Indenting {
         let selectionEnd = selection.location + selection.length + inserted
         return TextEdit(
             text: newText,
-            selection: NSRange(location: selectionStart, length: max(0, selectionEnd - selectionStart))
+            selection: NSRange(location: selectionStart, length: max(0, selectionEnd - selectionStart)),
+            changes: changes
         )
     }
 
@@ -47,6 +72,7 @@ public enum Indenting {
         var removedTotal = 0
         var removedBeforeSelectionStart = 0
         var removedBeforeSelectionEnd = 0
+        var changes: [IndentChange] = []
 
         for line in lines {
             let adjusted = line - removedTotal
@@ -67,6 +93,7 @@ public enum Indenting {
             guard width > 0 else { continue }
 
             mutable.deleteCharacters(in: NSRange(location: adjusted, length: width))
+            changes.append(IndentChange(location: line, removedLength: width, inserted: ""))
             removedTotal += width
             // A removal starts at the line's original start offset, so it pulls
             // each endpoint back only by the part of it that lies before it.
@@ -77,7 +104,7 @@ public enum Indenting {
         let newText = mutable as String
         let newStart = max(0, selection.location - removedBeforeSelectionStart)
         let newEnd = max(newStart, selectionEnd - removedBeforeSelectionEnd)
-        return TextEdit(text: newText, selection: NSRange(location: newStart, length: newEnd - newStart))
+        return TextEdit(text: newText, selection: NSRange(location: newStart, length: newEnd - newStart), changes: changes)
     }
 
     private static func countLines(startingAtOrBefore lines: [Int], location: Int) -> Int {

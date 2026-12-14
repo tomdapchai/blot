@@ -157,6 +157,19 @@ final class EditorTextViewTests {
         #expect(fake.changeCount > 0)
     }
 
+    @Test func IndentPreservesImageAttachments() {
+        let editor = makeEditor()
+        editor.setNote(Note(blocks: [
+            .text("first\n"),
+            .image(hash: "img", width: nil),
+            .text("second\n"),
+        ]))
+        editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
+        editor.indentSelection(nil)
+        #expect(editor.noteContents().imageHashes == ["img"])
+        #expect(editor.string.hasPrefix("\tfirst"))
+    }
+
     @Test func PasteReadsOnlyTheInjectedPasteboard() {
         let editor = makeEditor()
         let pasteboard = scratchPasteboard()          // cleared, holds nothing

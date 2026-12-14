@@ -146,8 +146,34 @@ public final class EditorTextView: NSTextView {
         guard let storage = textStorage else { return }
         let whole = NSRange(location: 0, length: storage.length)
         guard shouldChangeText(in: whole, replacementString: edit.text) else { return }
-        storage.replaceCharacters(in: whole, with: edit.text)
-        storage.addAttributes(baseAttributes, range: NSRange(location: 0, length: storage.length))
+
+        if edit.changes.isEmpty {
+            // Fallback only: replacing everything flattens attachments, so this
+            // path is used just when the transform could not describe its edits.
+            storage.replaceCharacters(in: whole, with: edit.text)
+            storage.addAttributes(baseAttributes, range: NSRange(location: 0, length: storage.length))
+        } else {
+            // Last to first, so every earlier location is still valid. Characters
+            // outside the changed ranges — attachments included — are never
+            // touched, so their attributes survive.
+            for change in edit.changes.reversed() {
+                let location = min(max(0, change.location), storage.length)
+                let removed = min(max(0, change.removedLength), storage.length - location)
+                storage.replaceCharacters(
+                    in: NSRange(location: location, length: removed),
+                    with: change.inserted
+                )
+                let inserted = (change.inserted as NSString).length
+                if inserted > 0 {
+                    storage.addAttribute(
+                        .paragraphStyle,
+                        value: baseAttributes[.paragraphStyle] as Any,
+                        range: NSRange(location: location, length: inserted)
+                    )
+                }
+            }
+        }
+
         didChangeText()
         setSelectedRange(edit.selection)
     }
