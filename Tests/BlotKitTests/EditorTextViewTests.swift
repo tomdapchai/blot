@@ -191,4 +191,32 @@ final class EditorTextViewTests {
         #expect(editor.string == "")
         #expect(!(editor.isEditable))
     }
+
+    @Test func AvailableWidthMatchesContainerWidth() {
+        let editor = makeEditor()
+        editor.textContainer?.containerSize = NSSize(width: 600, height: 4000)
+        #expect(editor.availableWidth == 600)
+    }
+
+    @Test func ResizeReturnsFalseWhenNoImageIsNearCaret() {
+        let editor = makeEditor()
+        editor.string = "just text"
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        #expect(editor.resizeImageInPlace(factor: 1.1) == false)
+    }
+
+    @Test func ResizeWorksRightAfterInsert() {
+        let editor = makeEditor()
+        editor.insertImageAttachment(hash: "h", width: nil)
+
+        #expect(editor.resizeImageInPlace(factor: 1.1) == true)
+        guard case .image(_, let width)? = editor.noteContents().blocks.first(where: {
+            if case .image = $0 { return true }
+            return false
+        }) else {
+            Issue.record("no image block")
+            return
+        }
+        #expect(width != nil)
+    }
 }

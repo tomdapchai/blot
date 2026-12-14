@@ -253,25 +253,45 @@ public final class EditorTextView: NSTextView {
     }
 
     private func attachmentAtCaret() -> (BlotAttachment, NSRange)? {
-        guard let storage = textStorage else { return nil }
+        guard let storage = textStorage, storage.length > 0 else { return nil }
         let caret = selectedRange()
-        let candidates = [caret.location, max(0, caret.location - 1)]
-        for candidate in candidates {
-            guard candidate < storage.length else { continue }
+
+        for candidate in [caret.location, max(0, caret.location - 1)] where candidate < storage.length {
             var range = NSRange()
             if let attachment = storage.attribute(.attachment, at: candidate, effectiveRange: &range) as? BlotAttachment {
                 return (attachment, range)
             }
         }
+
+        // The caret sits after the trailing newline right after an insertion,
+        // so fall back to the caret's whole paragraph: an image owns its line.
+        let ns = storage.string as NSString
+        let anchor = min(max(0, caret.location), max(0, ns.length - 1))
+        var lineStart = 0
+        var lineEnd = 0
+        ns.getLineStart(&lineStart, end: &lineEnd, contentsEnd: nil, for: NSRange(location: anchor, length: 0))
+
+        var index = lineStart
+        while index < lineEnd {
+            var range = NSRange()
+            if let attachment = storage.attribute(.attachment, at: index, effectiveRange: &range) as? BlotAttachment {
+                return (attachment, range)
+            }
+            index = max(index + 1, NSMaxRange(range))
+        }
         return nil
     }
 
-    public func resizeImageInPlace(factor: CGFloat) {
-        guard let (attachment, range) = attachmentAtCaret() else { return }
+    /// Returns false when there is no image to resize, so the caller can pass
+    /// the key event on instead of swallowing it.
+    @discardableResult
+    public func resizeImageInPlace(factor: CGFloat) -> Bool {
+        guard let (attachment, range) = attachmentAtCaret() else { return false }
         let current = attachment.width
             ?? Double(attachment.attachmentCell?.cellSize().width ?? availableWidth)
         attachment.width = max(40, current * Double(factor))
         relayoutAttachment(range)
+        return true
     }
 
     @objc public func fitImageToWidth() {
@@ -307,14 +327,13 @@ public final class EditorTextView: NSTextView {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains([.option, .command]) {
             // `specialKey` alone is not dependable for arrows once Option is
-            // down, so the raw key codes act as the fallback.
+            // down, so the raw key codes act as the fallback. The key is only
+            // consumed when an image was actually resized.
             if event.specialKey == .downArrow || event.keyCode == 125 {
-                resizeImageInPlace(factor: 1.1)
-                return
+                if resizeImageInPlace(factor: 1.1) { return }
             }
             if event.specialKey == .upArrow || event.keyCode == 126 {
-                resizeImageInPlace(factor: 0.9)
-                return
+                if resizeImageInPlace(factor: 0.9) { return }
             }
         }
         super.keyDown(with: event)
@@ -344,8 +363,13 @@ public final class EditorTextView: NSTextView {
 
 extension EditorTextView: ImageSizing {
     public var availableWidth: CGFloat {
-        let containerWidth = textContainer?.containerSize.width ?? bounds.width
-        return max(40, containerWidth - textContainerInset.width * 2)
+        // With `widthTracksTextView` the container width already excludes the
+        // text container inset, so subtracting it again makes images narrower
+        // than the text column.
+        if let container = textContainer, container.containerSize.width > 1 {
+            return max(40, container.containerSize.width)
+        }
+        return max(40, bounds.width - textContainerInset.width * 2)
     }
 }
 

@@ -14,16 +14,18 @@ public final class ImageCache {
     private var order: [String] = []
     private var cachedPixels = 0
     /// Never more than this many entries are kept.
-    private let limit = 40
+    private let limit: Int
     /// Decoded thumbnails cost 4 bytes per pixel. A 1600×800 screenshot is
     /// ~5 MB decoded, so 40 of them would be ~205 MB, well over the app's
     /// memory budget. The entry cap bounds the map; this bounds the pixels,
     /// which is what actually consumes memory. ~64 MB at 4 bytes/pixel.
-    private let pixelBudget = 16_000_000
+    private let pixelBudget: Int
     public static let thumbnailPixelLimit: CGFloat = 1600
 
-    public init(packageURL: URL) {
+    public init(packageURL: URL, limit: Int = 40, pixelBudget: Int = 16_000_000) {
         self.packageURL = packageURL
+        self.limit = limit
+        self.pixelBudget = pixelBudget
     }
 
     private func assetURL(hash: String) -> URL {
