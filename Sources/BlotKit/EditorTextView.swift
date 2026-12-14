@@ -359,6 +359,25 @@ public final class EditorTextView: NSTextView {
         super.keyDown(with: event)
     }
 
+    // MARK: - Context menu
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        let containerPoint = NSPoint(
+            x: point.x - textContainerInset.width,
+            y: point.y - textContainerInset.height
+        )
+        let index = characterIndexForInsertion(at: containerPoint)
+        guard attachment(at: index) != nil else { return super.menu(for: event) }
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Larger", action: #selector(MainWindowController.growImage(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Smaller", action: #selector(MainWindowController.shrinkImage(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Fit to Width", action: #selector(EditorTextView.fitImageToWidth), keyEquivalent: "")
+        menu.addItem(withTitle: "Open Full Size", action: #selector(EditorTextView.openFullSize), keyEquivalent: "")
+        return menu
+    }
+
     public override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
             // `characterIndexForInsertion(at:)` takes view coordinates, so the

@@ -324,6 +324,98 @@ final class EditorTextViewTests {
         #expect(editor.resizeImageInPlace(factor: 1.1) == false)
     }
 
+    // MARK: - Context menu
+
+    /// An editor inside a real window, with one image as the first thing in the
+    /// document. The image sits at the very top of the text container, so a
+    /// point a little inside the inset is inside the image and nothing else,
+    /// which makes the hit test below independent of baseline arithmetic.
+    private func makeWindowEditor() -> (NSWindow, EditorTextView) {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        editor.textContainer?.containerSize = NSSize(width: 584, height: 4000)
+        window.contentView = editor
+        editor.setNote(Note(blocks: [.image(hash: "img", width: nil), .text("\nbelow\n")]))
+        editor.layoutManager?.ensureLayout(for: editor.textContainer!)
+        return (window, editor)
+    }
+
+    private func rightClick(
+        _ editor: EditorTextView,
+        in window: NSWindow,
+        at viewPoint: NSPoint
+    ) -> NSEvent {
+        let event = NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: editor.convert(viewPoint, to: nil),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )
+        return event!
+    }
+
+    @Test func RightClickOnAnImageOffersTheImageMenu() {
+        let (window, editor) = makeWindowEditor()
+        let inset = editor.textContainerInset
+        let event = rightClick(editor, in: window, at: NSPoint(x: inset.width + 20, y: inset.height + 20))
+
+        guard let menu = editor.menu(for: event) else {
+            Issue.record("right-clicking the image returned no menu")
+            return
+        }
+
+        #expect(menu.items.map(\.title) == ["Larger", "Smaller", "Fit to Width", "Open Full Size"])
+        #expect(menu.items[0].action == #selector(MainWindowController.growImage(_:)))
+        #expect(menu.items[1].action == #selector(MainWindowController.shrinkImage(_:)))
+        #expect(menu.items[2].action == #selector(EditorTextView.fitImageToWidth))
+        #expect(menu.items[3].action == #selector(EditorTextView.openFullSize))
+        // A nil target is what routes the action through the responder chain:
+        // the window controller for the two resizes, the text view for the rest.
+        #expect(menu.items.allSatisfy { $0.target == nil })
+    }
+
+    @Test func RightClickOnTextDoesNotOfferTheImageMenu() {
+        let (window, editor) = makeWindowEditor()
+        let inset = editor.textContainerInset
+        let event = rightClick(editor, in: window, at: NSPoint(x: inset.width + 20, y: inset.height + 300))
+
+        let titles = editor.menu(for: event)?.items.map(\.title) ?? []
+        #expect(!titles.contains("Larger"))
+        #expect(!titles.contains("Open Full Size"))
+    }
+
+    @Test func OpenFullSizeAsksForTheImageAtTheCaret() {
+        let editor = makeEditor()
+        let fake = FakeEditorDelegate()
+        editor.editorDelegate = fake
+        editor.setNote(Note(blocks: [.text("before\n"), .image(hash: "img", width: nil), .text("\nafter\n")]))
+        editor.setSelectedRange(NSRange(location: 7, length: 0))
+
+        editor.openFullSize()
+
+        #expect(fake.zoomRequest == "img")
+    }
+
+    @Test func FitToWidthClearsTheStoredWidth() {
+        let editor = makeEditor()
+        editor.setNote(Note(blocks: [.image(hash: "img", width: 240), .text("\nafter\n")]))
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+
+        editor.fitImageToWidth()
+
+        #expect(editor.noteContents().blocks.first == .image(hash: "img", width: nil))
+    }
+
     @Test func ResizeWorksRightAfterInsert() {
         let editor = makeEditor()
         editor.insertImageAttachment(hash: "h", width: nil)
