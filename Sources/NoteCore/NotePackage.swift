@@ -21,6 +21,7 @@ public enum NotePackageError: Error {
     case notADirectory(URL)
     case assetMissing(String)
     case readOnly(ReadOnlyReason)
+    case unreadableContent(URL)
 }
 
 public struct NotePackage: Sendable {
@@ -129,9 +130,18 @@ public struct NotePackage: Sendable {
     }
 
     /// Refuses to write over a `content` file this build cannot read. A missing file is a
-    /// new note and may be saved.
+    /// new note and may be saved; a file that exists but cannot be read is not missing, and
+    /// overwriting it would destroy the only copy of the note.
     private func ensureNotReadOnlyOnDisk() throws {
-        guard let existing = try? Data(contentsOf: contentURL) else { return }
+        guard FileManager.default.fileExists(atPath: contentURL.path) else { return }
+
+        let existing: Data
+        do {
+            existing = try Data(contentsOf: contentURL)
+        } catch {
+            throw NotePackageError.unreadableContent(contentURL)
+        }
+
         do {
             _ = try Note.decoded(from: existing)
         } catch NoteDecodeError.newerVersion(let version) {

@@ -195,6 +195,24 @@ final class NotePackageTests {
         #expect(try Data(contentsOf: package.contentURL) == future)
     }
 
+    @Test func SaveRefusesUnreadableContent() throws {
+        let package = try makePackage()
+        try package.save(Note(blocks: [.text("keep me")]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: package.contentURL.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: package.contentURL.path)
+        }
+
+        do {
+            try package.save(Note(blocks: [.text("replacement")]))
+            Issue.record("saving over unreadable content must be refused")
+        } catch let NotePackageError.unreadableContent(url) {
+            #expect(url.lastPathComponent == "content")
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: package.contentURL.path)
+        #expect(try package.load().note.blocks == [.text("keep me")])
+    }
+
     @Test func MissingContentRecoversFromBackup() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text("only copy")]))
