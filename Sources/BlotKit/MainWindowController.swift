@@ -386,24 +386,43 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != tab.title else { return }
+        renameTab(at: index, to: name)
+    }
+
+    /// Moves the package on disk before tearing down its tab, so a failed move
+    /// leaves the open note intact under its old name.
+    @discardableResult
+    func renameTab(at index: Int, to rawName: String) -> Bool {
+        guard tabs.indices.contains(index) else { return false }
+        let tab = tabs[index]
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != tab.title else { return false }
 
         let destination = tab.package.url
             .deletingLastPathComponent()
             .appendingPathComponent("\(name).note", isDirectory: true)
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             showBanner("A note named \"\(name)\" already exists.")
-            return
+            return false
         }
+
+        let state = tab.captureState()
 
         guard tab.flush() else {
             showBanner("Could not save this note, so it was not renamed.")
-            return
+            return false
         }
-        let state = tab.captureState()
-        tab.teardown()
+
         do {
             try FileManager.default.moveItem(at: tab.package.url, to: destination)
+        } catch {
+            showBanner("Could not rename the note: \(error.localizedDescription)")
+            return false
+        }
+
+        tab.teardown()
+
+        do {
             let package = try store.open(url: destination)
             let replacement = TabController(
                 package: package,
@@ -416,8 +435,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             replacement.onSaveError = { [weak self] message in self?.showBanner(message) }
             tabs[index] = replacement
             selectTab(at: index)
+            return true
         } catch {
-            showBanner("Could not rename the note: \(error.localizedDescription)")
+            showBanner("The note was renamed, but it could not be reopened. Use File → Open…")
+            return false
         }
     }
 
