@@ -128,3 +128,21 @@ public extension Note {
         })
     }
 }
+
+public extension Note {
+    /// Decodes blocks while ignoring the version field, used only to display a
+    /// note written by a newer Blot. The result is never written back.
+    static func decodedIgnoringVersion(from data: Data) throws -> Note {
+        try decoded(from: data.replacingVersionField())
+    }
+}
+
+private extension Data {
+    func replacingVersionField() -> Data {
+        guard var object = try? JSONSerialization.jsonObject(with: self) as? [String: Any] else {
+            return self
+        }
+        object["version"] = Note.currentVersion
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? self
+    }
+}
