@@ -4221,7 +4221,38 @@ git commit -m "feat(BlotKit): tab strip, banner and main window"
 
 Unit tests cannot see that an inline image sits on the baseline, that the tab strip clears the traffic lights, or that a completion popup lands under the caret. This task makes "look at it" a repeatable command instead of a manual ritual, using Cap window capture (screen-level capture is never used).
 
-- [ ] **Step 1: Open notes handed over by Finder**
+- [ ] **Step 1: Let the support directory be overridden**
+
+In `Sources/BlotKit/NoteStore.swift`:
+
+```swift
+    public static var defaultFolderURL: URL {
+        if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
+            return URL(fileURLWithPath: override, isDirectory: true)
+                .appendingPathComponent("Notes", isDirectory: true)
+        }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("Blot/Notes", isDirectory: true)
+    }
+```
+
+and in `Sources/BlotKit/Session.swift`, so the harness cannot clobber the real session:
+
+```swift
+    public init(defaults: UserDefaults = .standard) {
+        if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
+            self.defaults = UserDefaults(suiteName: "blot.uicheck.\(override.hashValue)") ?? defaults
+        } else {
+            self.defaults = defaults
+        }
+    }
+```
+
+with the stored property declared simply as `private let defaults: UserDefaults`.
+
+- [ ] **Step 2: Open notes handed over by Finder**
 
 In `Sources/BlotKit/AppDelegate.swift` add:
 
@@ -4260,7 +4291,7 @@ In `Sources/BlotKit/MainWindowController.swift`, factor the body of `openDocumen
     }
 ```
 
-- [ ] **Step 2: Write `Resources/demo/make_note.py`**
+- [ ] **Step 3: Write `Resources/demo/make_note.py`**
 
 ```python
 #!/usr/bin/env python3
@@ -4322,7 +4353,7 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 3: Write `uicheck.sh`**
+- [ ] **Step 4: Write `uicheck.sh`**
 
 ```sh
 #!/bin/sh
@@ -4340,7 +4371,9 @@ WORK=$(mktemp -d)
 NOTE="$WORK/UI Check.note"
 python3 Resources/demo/make_note.py "$NOTE"
 
-open -a "$PWD/Blot.app" "$NOTE"
+SUPPORT=$(mktemp -d)
+BLOT_SUPPORT_DIR="$SUPPORT" "$PWD/Blot.app/Contents/MacOS/Blot" "$NOTE" &
+APP_PID=$!
 sleep 2
 
 python3 - "$OUT/$NAME.png" <<'CAPTURE'
@@ -4368,25 +4401,26 @@ print("Blot window not found", file=sys.stderr)
 sys.exit(1)
 CAPTURE
 
-osascript -e 'tell application "Blot" to quit' >/dev/null 2>&1 || true
+kill "$APP_PID" 2>/dev/null || true
+rm -rf "$SUPPORT" "$WORK"
 echo "captured $OUT/$NAME.png"
 ```
 
-- [ ] **Step 4: Run it and look at the result**
+- [ ] **Step 5: Run it and look at the result**
 
 Run: `chmod +x uicheck.sh && ./uicheck.sh editor`
-Expected: `captured .superpowers/sdd/snapshots/editor.png`. Open that PNG and judge:
+Expected: `captured .superpowers/sdd/snapshots/editor.png`, and `~/Library/Application Support/Blot` untouched (check its modification time before and after). Open the PNG and judge:
 
 1. The two images sit under their own lines, not overlapping text, left edge aligned with the text column.
 2. The wide image is capped to the text width; the 240 pt one is narrower and keeps its aspect ratio.
 3. The tab strip clears the traffic lights and shows `UI Check`.
 4. Nothing is clipped at the window edge.
 
-- [ ] **Step 5: Fix what step 4 exposes**
+- [ ] **Step 6: Fix what the capture exposes**
 
 If an image overlaps text, adjust `ImageAttachmentCell.cellFrame` (height from the image, origin above the baseline). If the tab strip collides with the traffic lights, change the titlebar accessory's `layoutAttribute` or inset the strip. Re-run `./uicheck.sh editor` until all four checks pass, and record the final image path in your report.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add Resources/demo/make_note.py uicheck.sh Sources/BlotKit/AppDelegate.swift Sources/BlotKit/MainWindowController.swift
