@@ -1,0 +1,169 @@
+import AppKit
+import NoteCore
+import Testing
+@testable import BlotKit
+
+private final class FakeEditorDelegate: EditorTextViewDelegate {
+    var storedImage: Data?
+    var hashToReturn: String? = "hash1"
+    var changeCount = 0
+    var zoomRequest: String?
+
+    func editorTextDidChange(_ editor: EditorTextView) { changeCount += 1 }
+    func editor(_ editor: EditorTextView, storeImage data: Data) -> String? {
+        storedImage = data
+        return hashToReturn
+    }
+    func editor(_ editor: EditorTextView, thumbnailFor hash: String) -> NSImage? { nil }
+    func editor(_ editor: EditorTextView, fullImageFor hash: String) -> NSImage? { nil }
+    func editor(_ editor: EditorTextView, requestZoom hash: String) { zoomRequest = hash }
+}
+
+@MainActor
+final class EditorTextViewTests {
+    private func makeEditor() -> EditorTextView {
+        let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        editor.textContainer?.containerSize = NSSize(width: 584, height: 4000)
+        editor.string = ""
+        return editor
+    }
+
+    private func scratchPasteboard() -> NSPasteboard {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("blot-test-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        return pasteboard
+    }
+
+    private func pngData() -> Data {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 20,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        return rep.representation(using: .png, properties: [:])!
+    }
+
+    @Test func PasteInsertsPlainTextAndDropsRichFormatting() {
+        let editor = makeEditor()
+        let pasteboard = scratchPasteboard()
+        let rich = NSAttributedString(
+            string: "bold",
+            attributes: [.font: NSFont.boldSystemFont(ofSize: 42)]
+        )
+        let rtf = try! rich.data(
+            from: NSRange(location: 0, length: rich.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+        pasteboard.declareTypes([.rtf, .string], owner: nil)
+        pasteboard.setData(rtf, forType: .rtf)
+        pasteboard.setString("bold", forType: .string)
+        editor.pasteboard = pasteboard
+
+        editor.paste(nil)
+
+        #expect(editor.string == "bold")
+        let font = editor.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect(font?.pointSize == Theme.editorFontSize)
+    }
+
+    @Test func PasteOfImageStoresAssetAndInsertsAttachment() {
+        let editor = makeEditor()
+        let fake = FakeEditorDelegate()
+        editor.editorDelegate = fake
+        let pasteboard = scratchPasteboard()
+        let data = pngData()
+        pasteboard.declareTypes([.png], owner: nil)
+        pasteboard.setData(data, forType: .png)
+        editor.pasteboard = pasteboard
+
+        editor.paste(nil)
+
+        #expect(fake.storedImage == data)
+        #expect(editor.string == "\u{FFFC}\n")
+        #expect(editor.noteContents().imageHashes == ["hash1"])
+    }
+
+    @Test func ImagePasteAddsLeadingBreakWhenCaretFollowsText() {
+        let editor = makeEditor()
+        let fake = FakeEditorDelegate()
+        editor.editorDelegate = fake
+        let pasteboard = scratchPasteboard()
+        pasteboard.declareTypes([.png], owner: nil)
+        pasteboard.setData(pngData(), forType: .png)
+        editor.pasteboard = pasteboard
+        editor.string = "abc"
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+
+        editor.paste(nil)
+
+        #expect(editor.string == "abc\n\u{FFFC}\n")
+        // The paste splits the paragraph the caret sits in, so the image owns its
+        // own paragraph: the text run, exactly one placeholder, and the newline
+        // that closes the image's paragraph.
+        #expect(editor.noteContents().blocks == [
+            .text("abc\n"),
+            .image(hash: "hash1", width: nil),
+            .text("\n"),
+        ])
+    }
+
+    @Test func StoreImageFailureInsertsNothing() {
+        let editor = makeEditor()
+        let fake = FakeEditorDelegate()
+        fake.hashToReturn = nil
+        editor.editorDelegate = fake
+        let pasteboard = scratchPasteboard()
+        pasteboard.declareTypes([.png], owner: nil)
+        pasteboard.setData(pngData(), forType: .png)
+        editor.pasteboard = pasteboard
+
+        editor.paste(nil)
+
+        #expect(editor.string == "")
+    }
+
+    @Test func TabInsertsLiteralTab() {
+        let editor = makeEditor()
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.insertTab(nil)
+        #expect(editor.string == "\t")
+    }
+
+    @Test func BacktabOutdentsCurrentLine() {
+        let editor = makeEditor()
+        editor.string = "\tx"
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        editor.insertBacktab(nil)
+        #expect(editor.string == "x")
+        #expect(editor.selectedRange() == NSRange(location: 1, length: 0))
+    }
+
+    @Test func IndentAndOutdentSelectionActions() {
+        let editor = makeEditor()
+        editor.string = "a\nb"
+        editor.setSelectedRange(NSRange(location: 0, length: 3))
+        editor.indentSelection(nil)
+        #expect(editor.string == "\ta\n\tb")
+        editor.outdentSelection(nil)
+        #expect(editor.string == "a\nb")
+    }
+
+    @Test func DelegateIsNotifiedOfTextChanges() {
+        let editor = makeEditor()
+        let fake = FakeEditorDelegate()
+        editor.editorDelegate = fake
+        editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
+        #expect(fake.changeCount > 0)
+    }
+
+    @Test func ReadOnlyDisablesPasteAndTyping() {
+        let editor = makeEditor()
+        editor.isReadOnly = true
+        editor.pasteboard = scratchPasteboard()
+        editor.pasteboard.setString("nope", forType: .string)
+        editor.paste(nil)
+        #expect(editor.string == "")
+        #expect(!(editor.isEditable))
+    }
+}
