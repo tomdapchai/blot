@@ -59,7 +59,9 @@ public struct WordIndex: Sendable {
         }
 
         for scalar in text.unicodeScalars {
-            let isWord = CharacterSet.alphanumerics.contains(scalar) || scalar == "_"
+            let isWord = CharacterSet.alphanumerics.contains(scalar)
+                || scalar == "_"
+                || CharacterSet.nonBaseCharacters.contains(scalar)
             if isWord {
                 current.append(scalar)
             } else {
