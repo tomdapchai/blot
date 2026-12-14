@@ -31,7 +31,11 @@ def main():
     assets = os.path.join(root, "assets")
     os.makedirs(assets, exist_ok=True)
 
-    images = (png(640, 360, (38, 166, 154)), png(320, 480, (239, 143, 61)))
+    images = (
+        png(1600, 900, (54, 102, 226)),
+        png(640, 360, (38, 166, 154)),
+        png(320, 480, (239, 143, 61)),
+    )
     hashes = []
     for data in images:
         digest = hashlib.sha256(data).hexdigest()
@@ -39,13 +43,19 @@ def main():
             handle.write(data)
         hashes.append(digest)
 
+    # Three width cases, each on its own line under a caption: one wider than
+    # the text column (so the cell has to clamp it), one at its natural width,
+    # and one the user narrowed. Text after an image starts with "\n" because
+    # that is the shape an insert leaves on disk.
     note = {
         "version": 1,
         "blocks": [
-            {"type": "text", "text": "UI check note\n\tindented line\n"},
+            {"type": "text", "text": "UI check note\n\tindented line\noversized\n"},
             {"type": "image", "hash": hashes[0], "width": None},
-            {"type": "text", "text": "\ntext between two images\n"},
-            {"type": "image", "hash": hashes[1], "width": 240},
+            {"type": "text", "text": "\nnatural\n"},
+            {"type": "image", "hash": hashes[1], "width": None},
+            {"type": "text", "text": "\nnarrowed\n"},
+            {"type": "image", "hash": hashes[2], "width": 240},
             {"type": "text", "text": "\nafter the last image\n"},
         ],
     }

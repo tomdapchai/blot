@@ -46,7 +46,11 @@ trap cleanup EXIT INT TERM
 
 # The binary is launched directly rather than through `open`, so the support
 # directory override applies to this process and the pid is ours to kill.
-BLOT_SUPPORT_DIR="$SUPPORT" "$PWD/Blot.app/Contents/MacOS/Blot" "$NOTE" &
+# BLOT_WINDOW_HEIGHT is the demo note's height plus a margin: its three stacked
+# images do not fit on this display, so the capture window is allowed to be
+# taller than the screen (see MainWindowController's CaptureWindow).
+BLOT_SUPPORT_DIR="$SUPPORT" BLOT_WINDOW_HEIGHT=1420 \
+    "$PWD/Blot.app/Contents/MacOS/Blot" "$NOTE" &
 APP_PID=$!
 sleep 2
 
