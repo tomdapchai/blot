@@ -13,7 +13,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     var preferencesController: NSWindowController?
 
     private let tabStrip = TabStripView()
-    private let container = NSView()
+    private let container = AppearanceReportingView()
     private let banner = BannerView()
     private var bannerHeight: NSLayoutConstraint!
 
@@ -32,11 +32,21 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         window.setFrameAutosaveName("BlotMainWindow")
         super.init(window: window)
         window.delegate = self
+        applyWindowChrome()
         buildChrome()
         restoreSession()
     }
 
     public required init?(coder: NSCoder) { nil }
+
+    /// The titlebar is transparent, so what shows behind the traffic lights is the
+    /// window's own background. Painted with the strip's bar colour, the traffic
+    /// lights sit on the same grey bar as the tabs instead of beside it.
+    private func applyWindowChrome() {
+        guard let window else { return }
+        window.backgroundColor = TabStripView.barColor(for: window.effectiveAppearance)
+        window.titlebarAppearsTransparent = true
+    }
 
     private func buildChrome() {
         guard let window, let content = window.contentView else { return }
@@ -52,6 +62,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         sizeTabStrip()
 
         container.translatesAutoresizingMaskIntoConstraints = false
+        container.onAppearanceChange = { [weak self] in self?.applyWindowChrome() }
         content.addSubview(container)
         banner.translatesAutoresizingMaskIntoConstraints = false
         banner.isHidden = true
@@ -294,6 +305,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
 
     public func windowDidResignKey(_ notification: Notification) {
         flushAll()
+    }
+
+    /// AppKit has no appearance callback on `NSWindowDelegate` (the probe for
+    /// `windowDidChangeEffectiveAppearance` never fired), so the container view
+    /// reports it the documented way: `NSView.viewDidChangeEffectiveAppearance`.
+    private final class AppearanceReportingView: NSView {
+        var onAppearanceChange: (() -> Void)?
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            onAppearanceChange?()
+        }
     }
 
     public func saveStateOnQuit() {

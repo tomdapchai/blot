@@ -58,7 +58,7 @@ public final class TabStripView: NSView {
         let inactiveTitle: NSColor
     }
 
-    private func palette(for appearance: NSAppearance) -> Palette {
+    private static func palette(for appearance: NSAppearance) -> Palette {
         switch appearance.bestMatch(from: [.aqua, .darkAqua]) {
         case .darkAqua:
             return Palette(
@@ -81,6 +81,12 @@ public final class TabStripView: NSView {
         }
     }
 
+    /// The bar's own colour, so the window can paint the titlebar behind the
+    /// traffic lights with it. One palette, one source of truth.
+    public static func barColor(for appearance: NSAppearance) -> NSColor {
+        palette(for: appearance).bar
+    }
+
     /// Every pixel of the strip is painted by `draw`, so no titlebar material may
     /// show through behind it.
     public override var isOpaque: Bool { true }
@@ -93,7 +99,7 @@ public final class TabStripView: NSView {
     public override func draw(_ dirtyRect: NSRect) {
         // Resolved per draw: the palette follows the view's effective appearance,
         // so switching Light/Dark repaints the strip in the right colours.
-        let palette = palette(for: effectiveAppearance)
+        let palette = Self.palette(for: effectiveAppearance)
 
         // Flat fills only: a bar, a tab the colour of the page it opens onto, and
         // inactive tabs a shade off the bar. No material, no blur.
