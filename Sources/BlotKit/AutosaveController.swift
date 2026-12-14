@@ -8,14 +8,16 @@ import Foundation
 /// stopped controller never writes.
 public final class AutosaveController {
     private let debounce: TimeInterval
-    private let save: () -> Void
+    /// Reports whether the note actually reached the disk. A closure returning
+    /// false leaves the controller dirty, so the periodic timer retries it.
+    private let save: () -> Bool
     private var pending: DispatchWorkItem?
     private var timer: Timer?
     private var stopped = false
 
     public private(set) var isDirty = false
 
-    public init(debounce: TimeInterval = 0.8, periodic: TimeInterval = 5, save: @escaping () -> Void) {
+    public init(debounce: TimeInterval = 0.8, periodic: TimeInterval = 5, save: @escaping () -> Bool) {
         self.debounce = debounce
         self.save = save
         assertMainThread()
@@ -59,8 +61,11 @@ public final class AutosaveController {
     }
 
     private func writeNow() {
-        isDirty = false
-        save()
+        guard !stopped else { return }
+        // A failed write must not lose the fact that the note is unsaved: staying
+        // dirty is what makes the periodic timer try again.
+        let wrote = save()
+        isDirty = !wrote
     }
 
     private func assertMainThread(_ function: StaticString = #function) {

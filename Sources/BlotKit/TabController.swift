@@ -21,6 +21,10 @@ public final class TabController: NSObject, EditorTextViewDelegate {
 
     public var onTextChange: (() -> Void)?
 
+    /// Called with a user-facing message when a save fails, so the window can
+    /// show a banner instead of the failure living only in the console.
+    public var onSaveError: ((String) -> Void)?
+
     /// Why the note is read-only, as reported by the last `load()`. The window
     /// shows the matching banner; `readOnly` alone cannot say why.
     public private(set) var readOnlyReason: ReadOnlyReason?
@@ -47,7 +51,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = Theme.backgroundColor()
 
-        autosave = AutosaveController { [weak self] in self?.saveNow() }
+        autosave = AutosaveController { [weak self] in self?.saveNow() ?? true }
         completion = CompletionController(textView: textView)
     }
 
@@ -71,14 +75,19 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         return loaded
     }
 
-    public func saveNow() {
-        guard !readOnly else { return }
+    @discardableResult
+    public func saveNow() -> Bool {
+        // Nothing to write, so nothing failed: a read-only note is already saved.
+        guard !readOnly else { return true }
         let note = textView.noteContents()
         do {
             try package.save(note)
             loadedNote = note
+            return true
         } catch {
             NSLog("Blot: save failed for \(package.url.path): \(error)")
+            onSaveError?("Could not save this note: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -107,8 +116,8 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     public func restore(state: TabState) {
         fontSize = CGFloat(state.fontSize)
         let length = (textView.string as NSString).length
-        let location = min(state.caret, length)
-        let selectionLength = min(state.selectionLength, max(0, length - location))
+        let location = min(max(0, state.caret), length)
+        let selectionLength = min(max(0, state.selectionLength), max(0, length - location))
         textView.setSelectedRange(NSRange(location: location, length: selectionLength))
         scrollView.contentView.scroll(to: NSPoint(x: state.scrollX, y: state.scrollY))
         scrollView.reflectScrolledClipView(scrollView.contentView)

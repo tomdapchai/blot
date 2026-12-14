@@ -133,6 +133,34 @@ final class TabControllerTests {
         #expect(tab.textView.selectedRange() == NSRange(location: 2, length: 0))
     }
 
+    @Test func RestoreClampsNegativeValues() throws {
+        let tab = try makeTab(text: "abc")
+        tab.restore(state: TabState(
+            path: tab.package.url.path,
+            caret: -5,
+            selectionLength: -3,
+            scrollX: 0,
+            scrollY: 0,
+            fontSize: 13
+        ))
+        #expect(tab.textView.selectedRange() == NSRange(location: 0, length: 0))
+    }
+
+    /// A save that fails is reported to the window and reported as failed, so
+    /// the autosaver keeps the note dirty instead of pretending it was written.
+    @Test func FailedSaveIsReported() throws {
+        let tab = try makeTab(text: "a")
+        var message: String?
+        tab.onSaveError = { message = $0 }
+
+        // The note loaded fine, then the content on disk became unreadable, so
+        // the package refuses to write over it.
+        try Data("not a note".utf8).write(to: tab.package.contentURL)
+
+        #expect(tab.saveNow() == false)
+        #expect(message?.hasPrefix("Could not save this note:") == true)
+    }
+
     @Test func StateRoundTrip() throws {
         let tab = try makeTab(text: "abcdef")
         tab.textView.setSelectedRange(NSRange(location: 2, length: 3))
