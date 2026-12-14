@@ -27,8 +27,10 @@ public enum ImageDownscaleError: Error {
 }
 
 public enum ImageDownscale {
-    /// Returns the image untouched when it already fits, otherwise a PNG whose
-    /// longest side equals `maxDimension`, aspect ratio preserved.
+    /// Returns the image untouched when it already fits, otherwise a PNG no larger than
+    /// `maxDimension` on its longest side, aspect ratio and orientation preserved.
+    /// The returned pixel dimensions are read back from the thumbnail that was actually
+    /// encoded, so they always describe the bytes in `.scaled`.
     public static func fit(_ data: Data, maxDimension: CGFloat) throws -> DownscaleResult {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -42,10 +44,6 @@ public enum ImageDownscale {
         guard longest > Double(maxDimension) else {
             return .unchanged(data)
         }
-
-        let scale = Double(maxDimension) / longest
-        let targetWidth = max(1, Int((pixelWidth * scale).rounded()))
-        let targetHeight = max(1, Int((pixelHeight * scale).rounded()))
 
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -67,6 +65,10 @@ public enum ImageDownscale {
             throw ImageDownscaleError.encodeFailed
         }
 
-        return .scaled(output as Data, pixelWidth: targetWidth, pixelHeight: targetHeight)
+        return .scaled(
+            output as Data,
+            pixelWidth: thumbnail.width,
+            pixelHeight: thumbnail.height
+        )
     }
 }
