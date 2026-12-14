@@ -38,6 +38,7 @@ rich text (bold/italic/colour), plugins, iOS.
 | Window shape | Tabs, one `.note` file per tab, session restored | Fidelity to NotepadNext. Storage is file-based either way, so a sidebar can be added later without migrating. |
 | Images | Block on its own paragraph, auto-fit width, click to zoom | Predictable layout for screenshot-heavy notes; same attachment machinery as inline. |
 | Storage | `.note` package (a directory Finder shows as one file) | Autosave rewrites only the small text file; image bytes are written once. Atomic and fast. |
+| Note location | `~/Library/Application Support/Blot/Notes/` | Notes are app-owned data, not user documents. Survives reboot, is included in Time Machine, and stays out of the user's browsing. Relocatable in Preferences. |
 | Text engine | TextKit 1 unless the spike shows TextKit 2 handles attachments cleanly | TextKit 2 optimises for huge documents (not our case) and is weakest at custom attachments (our core feature). |
 | Theme | Follow system light/dark. Flat colours. No visual-effect views. | macOS 26 glass effects are opt-in via stock chrome; we draw our own titlebar strip. |
 
@@ -84,19 +85,24 @@ Rules:
 ## 6. On-disk layout
 
 ```
-~/Documents/Notes/Meeting.note/     ← Finder displays this as a single file
-    content                         ← JSON above, typically < 20 KB
-    content.bak                     ← only present after a suspicious shrink
+~/Library/Application Support/Blot/Notes/Meeting.note/    ← one file in Finder
+    content                                               ← JSON, typically < 20 KB
+    content.bak                                           ← after a suspicious shrink
     assets/
-        a3f1c9d8e2….png             ← SHA-256 of the PNG bytes
+        a3f1c9d8e2….png                                   ← SHA-256 of the PNG bytes
 ```
 
 - `Info.plist` declares the `note` extension as a UTI conforming to
   `com.apple.package`, exported and owned by the app.
 - Asset filename is the SHA-256 of the PNG file bytes. Pasting the same
   screenshot twice within a note stores one file and two references.
-- The notes folder is `~/Documents/Notes` by default, overridable in
-  Preferences. Notes opened from elsewhere work identically.
+- The notes folder is `~/Library/Application Support/Blot/Notes/`: app-owned
+  data, not something to file alongside the user's documents. It is not
+  temporary storage — Application Support survives reboots and is backed up by
+  Time Machine, unlike `/tmp` or `/var/folders`, which macOS clears.
+- Preferences can point Blot at another folder (an iCloud Drive folder, say, if
+  sync is ever wanted). Notes opened from anywhere else behave identically;
+  the folder is a default, not a sandbox.
 
 ## 7. Save path
 
@@ -149,7 +155,10 @@ survive quit.
   Vietnamese words.
 - Word wrap on. Line height 1.2×. Ligatures off. Kerning off.
 - Font: monospace by default (indentation must align), proportional available in
-  Preferences, ⌘+ / ⌘− zoom per tab.
+  Preferences. Font size is **per tab**: ⌘+ / ⌘− zoom the tab you are in, and
+  the tab remembers its size across launches. Preferences holds a global
+  *default* size for new tabs, so a size you like can be made the baseline
+  without changing tabs that are already open.
 - Tab key inserts a literal `\t`, rendered on tab stops of 4 columns. ⇧Tab
   removes one tab or up to four leading spaces from the selection. ⌘] / ⌘[
   indent / outdent the selection.
@@ -221,12 +230,28 @@ an orphan and is removed on the next successful save.
   on. The file exists on disk immediately, so it autosaves like any other note.
   Renaming is by double-clicking the tab title; it is optional and never
   prompted.
+- ⌘W closes the current tab, after saving it. It is the macOS standard "close
+  front window" shortcut and matches Notepad++'s Ctrl+W, which closes the
+  current document. Nothing is lost by it: the file is on disk and ⇧⌘T brings
+  the tab back.
 - ⌘W on the last tab replaces it with a fresh untitled note rather than leaving
   a blank window. If the note being closed is empty and still named
   `Untitled…`, its package is deleted.
 - Appearance follows the system by default; the View menu can pin Light or Dark.
 - Session (tab order, current tab, per-tab caret and scroll) is stored in
   `UserDefaults` and restored synchronously at launch.
+
+### Preferences
+
+One small window, three groups, no tabs, no animation:
+
+| Group | Setting | Default |
+|---|---|---|
+| Notes folder | Path + "Choose…" | `~/Library/Application Support/Blot/Notes` |
+| Text | Font family (monospace / proportional list) | monospace (SF Mono) |
+| Text | Default size for new tabs | 13 pt |
+| Text | Behaviour | word-wrap toggle, spell-check toggle |
+| Appearance | System / Light / Dark | System |
 
 ## 13. Menus and shortcuts
 
@@ -318,6 +343,8 @@ Manual acceptance script (run before each release):
 6. Autocomplete suggests a word that appears later in the same note.
 7. Delete all text, ⌘Z restores it; `content.bak` exists on disk.
 8. Force-quit during a save (SIGKILL while typing). Relaunch: note opens.
+9. Zoom one tab to 18 pt, then ⌘N: the new tab uses the Preferences default, not
+   18 pt. Relaunch: the zoomed tab comes back at 18 pt.
 
 ## 17. Risks
 
