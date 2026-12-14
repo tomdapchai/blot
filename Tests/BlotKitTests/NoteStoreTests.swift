@@ -41,6 +41,31 @@ final class NoteStoreTests {
         #expect(try package.load().note.blocks == [])
     }
 
+    @Test func ConcurrentUntitledCreationProducesDistinctNotes() throws {
+        let store = NoteStore(folderURL: root.appendingPathComponent("concurrent"))
+        try store.ensureFolder()
+
+        let lock = NSLock()
+        var paths: [String] = []
+        let group = DispatchGroup()
+
+        for _ in 0..<20 {
+            group.enter()
+            DispatchQueue.global().async {
+                defer { group.leave() }
+                if let package = try? store.createUntitled() {
+                    lock.lock()
+                    paths.append(package.url.path)
+                    lock.unlock()
+                }
+            }
+        }
+        group.wait()
+
+        #expect(paths.count == 20)
+        #expect(Set(paths).count == 20)
+    }
+
     @Test func OpenRejectsNonPackage() throws {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()

@@ -14,16 +14,27 @@ public final class NoteStore {
 
     public func createUntitled() throws -> NotePackage {
         try ensureFolder()
+
         var index = 1
         while true {
             let name = index == 1 ? "Untitled" : "Untitled \(index)"
             let url = folderURL.appendingPathComponent("\(name).note")
-            if !FileManager.default.fileExists(atPath: url.path) {
-                let package = try NotePackage.create(at: url)
-                try package.save(Note(blocks: []))
-                return package
+
+            do {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain
+                && error.code == NSFileWriteFileExistsError {
+                index += 1
+                continue
             }
-            index += 1
+
+            try FileManager.default.createDirectory(
+                at: url.appendingPathComponent("assets"),
+                withIntermediateDirectories: true
+            )
+            let package = try NotePackage(url: url)
+            try package.save(Note(blocks: []))
+            return package
         }
     }
 
