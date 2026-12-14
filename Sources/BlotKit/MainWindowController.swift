@@ -247,12 +247,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             replacement = made
         }
 
-        let isEmptyUntitled = tab.title.hasPrefix("Untitled") && tab.textView.string.isEmpty
+        // One rule for the whole file: an empty, never-typed, writable, untitled
+        // note is disposable; anything else is kept. A read-only note is one Blot
+        // refused to write (corrupt, unreadable or from a newer version), so it is
+        // the user's only copy and must survive even when it looks empty.
+        let isDisposable = tab.title.hasPrefix("Untitled")
+            && tab.textView.string.isEmpty
+            && !tab.readOnly
         tab.flush()
         tab.teardown()
         tabs.remove(at: currentIndex)
 
-        if isEmptyUntitled {
+        if isDisposable {
             try? FileManager.default.removeItem(at: tab.package.url)
         } else {
             closedTabURLs.append(tab.package.url)
