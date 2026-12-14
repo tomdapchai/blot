@@ -145,7 +145,7 @@ public final class EditorTextView: NSTextView {
     /// Applies an indentation transform without ever replacing the storage as a
     /// whole: a whole-storage replacement turns every image attachment into a
     /// literal placeholder character. Only two outcomes are legal here — nothing
-    /// changed, or exactly the edits the transform reported.
+    /// changed, or exactly the edits the transform reported, applied atomically.
     private func apply(_ edit: TextEdit) {
         guard let storage = textStorage else { return }
         guard edit.text != storage.string else { return }
@@ -154,14 +154,34 @@ public final class EditorTextView: NSTextView {
             "Indenting produced changed text without a change list"
         )
 
+        let changes = edit.changes.sorted { $0.location < $1.location }
+        let start = changes[0].location
+        let end = changes.map { $0.location + $0.removedLength }.max() ?? start
+
+        // Every change lies inside [start, end], so nothing before `start` moves:
+        // the union's text keeps its offset and grows by the changes' net length.
+        // That slice of `edit.text` is exactly what replaces the union, which is
+        // what the gate must report for undo to be able to reverse the whole edit.
+        let delta = changes.reduce(0) { total, change in
+            total + (change.inserted as NSString).length - change.removedLength
+        }
+        let replacement = (edit.text as NSString)
+            .substring(with: NSRange(location: start, length: end - start + delta))
+
+        // One gate for the whole transform: a veto leaves the document untouched
+        // and the accepted edit is a single undo step.
+        guard shouldChangeText(
+            in: NSRange(location: start, length: end - start),
+            replacementString: replacement
+        ) else { return }
+
         // Last to first, so every earlier location is still valid. Characters
         // outside the changed ranges — attachments included — are never touched.
-        for change in edit.changes.reversed() {
-            let range = NSRange(location: change.location, length: change.removedLength)
-            // Gate each edit the way a typing command would: this is what lets a
-            // delegate veto it and what registers it with the undo manager.
-            guard shouldChangeText(in: range, replacementString: change.inserted) else { return }
-            storage.replaceCharacters(in: range, with: change.inserted)
+        for change in changes.reversed() {
+            storage.replaceCharacters(
+                in: NSRange(location: change.location, length: change.removedLength),
+                with: change.inserted
+            )
             let inserted = (change.inserted as NSString).length
             if inserted > 0 {
                 // Only the newly inserted characters are given attributes, so an

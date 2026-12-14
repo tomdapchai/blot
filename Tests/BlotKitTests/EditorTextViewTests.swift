@@ -9,6 +9,33 @@ private final class UndoHost: NSObject, NSTextViewDelegate {
     func undoManager(for view: NSTextView) -> UndoManager? { undoManager }
 }
 
+/// Refuses every replacement, like a read-only or validating delegate would.
+private final class VetoingDelegate: NSObject, NSTextViewDelegate {
+    func textView(
+        _ textView: NSTextView,
+        shouldChangeTextIn affectedCharRange: NSRange,
+        replacementString: String?
+    ) -> Bool {
+        false
+    }
+}
+
+/// Refuses only the replacement at one location, so a transform that gates its
+/// edits one at a time can be caught applying the others first.
+private final class RangeVetoingDelegate: NSObject, NSTextViewDelegate {
+    let vetoedLocation: Int
+
+    init(vetoedLocation: Int) { self.vetoedLocation = vetoedLocation }
+
+    func textView(
+        _ textView: NSTextView,
+        shouldChangeTextIn affectedCharRange: NSRange,
+        replacementString: String?
+    ) -> Bool {
+        affectedCharRange.location != vetoedLocation
+    }
+}
+
 private final class FakeEditorDelegate: EditorTextViewDelegate {
     var storedImage: Data?
     var hashToReturn: String? = "hash1"
@@ -186,6 +213,53 @@ final class EditorTextViewTests {
 
         host.undoManager.undo()
         #expect(editor.string == "a\nb")
+    }
+
+    @Test func VetoedIndentLeavesTheDocumentUntouched() {
+        let editor = makeEditor()
+        editor.setNote(Note(blocks: [.text("a\n"), .image(hash: "img", width: nil), .text("b\n")]))
+        let veto = VetoingDelegate()
+        editor.delegate = veto
+        editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
+
+        editor.indentSelection(nil)
+
+        #expect(editor.string.hasPrefix("a\n"))
+        #expect(editor.noteContents().imageHashes == ["img"])
+    }
+
+    @Test func IndentIsAllOrNothingWhenOneRangeIsVetoed() {
+        let editor = makeEditor()
+        editor.string = "a\nb"
+        editor.setSelectedRange(NSRange(location: 0, length: 3))
+        // Only the first line is refused. Gating per change would indent the
+        // second line before noticing the veto.
+        editor.delegate = RangeVetoingDelegate(vetoedLocation: 0)
+
+        editor.indentSelection(nil)
+
+        #expect(editor.string == "a\nb")
+    }
+
+    @Test func SingleLineIndentIsUndoable() {
+        let editor = makeEditor()
+        let host = UndoHost()
+        editor.delegate = host
+        host.undoManager.groupsByEvent = false
+
+        host.undoManager.beginUndoGrouping()
+        editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
+        host.undoManager.endUndoGrouping()
+
+        editor.setSelectedRange(NSRange(location: 0, length: 5))
+
+        host.undoManager.beginUndoGrouping()
+        editor.indentSelection(nil)
+        host.undoManager.endUndoGrouping()
+        #expect(editor.string == "\thello")
+
+        host.undoManager.undo()
+        #expect(editor.string == "hello")
     }
 
     @Test func OutdentWithoutIndentationKeepsImages() {
