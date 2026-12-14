@@ -1,5 +1,11 @@
 import Foundation
 
+/// Debounces note writes and flushes them on demand.
+///
+/// Main thread only: the timers are bound to the main run loop and every entry
+/// point asserts it. Keeping all mutation on one thread is what makes the
+/// guarantee real — `stop()` and a write in flight can never interleave, so a
+/// stopped controller never writes.
 public final class AutosaveController {
     private let debounce: TimeInterval
     private let save: () -> Void
@@ -12,6 +18,7 @@ public final class AutosaveController {
     public init(debounce: TimeInterval = 0.8, periodic: TimeInterval = 5, save: @escaping () -> Void) {
         self.debounce = debounce
         self.save = save
+        assertMainThread()
         timer = Timer.scheduledTimer(withTimeInterval: periodic, repeats: true) { [weak self] _ in
             guard let self, !self.stopped, self.isDirty else { return }
             self.writeNow()
@@ -23,6 +30,7 @@ public final class AutosaveController {
     }
 
     public func markDirty() {
+        assertMainThread()
         guard !stopped else { return }
         isDirty = true
         pending?.cancel()
@@ -35,12 +43,14 @@ public final class AutosaveController {
     }
 
     public func flush() {
+        assertMainThread()
         guard !stopped, isDirty else { return }
         pending?.cancel()
         writeNow()
     }
 
     public func stop() {
+        assertMainThread()
         stopped = true
         pending?.cancel()
         pending = nil
@@ -51,5 +61,12 @@ public final class AutosaveController {
     private func writeNow() {
         isDirty = false
         save()
+    }
+
+    private func assertMainThread(_ function: StaticString = #function) {
+        precondition(
+            Thread.isMainThread,
+            "AutosaveController.\(function) must run on the main thread"
+        )
     }
 }

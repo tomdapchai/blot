@@ -51,4 +51,28 @@ final class AutosaveControllerTests {
         try? await Task.sleep(for: .milliseconds(200))
         #expect(count == 0)
     }
+
+    @MainActor
+    @Test func WriteWaitsForTheDebounceInterval() async {
+        var count = 0
+        let controller = AutosaveController(debounce: 0.4, periodic: 100) { count += 1 }
+        controller.markDirty()
+
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(count == 0)
+
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(count == 1)
+    }
+
+    @MainActor
+    @Test func PeriodicTimerWritesWithoutFurtherEdits() async {
+        var count = 0
+        let controller = AutosaveController(debounce: 100, periodic: 0.1) { count += 1 }
+        controller.markDirty()
+
+        try? await Task.sleep(for: .milliseconds(350))
+        #expect(count >= 1)
+        #expect(controller.isDirty == false)
+    }
 }
