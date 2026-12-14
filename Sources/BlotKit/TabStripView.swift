@@ -13,7 +13,7 @@ public final class TabStripView: NSView {
     private var titles: [String] = []
     private var selectedIndex = 0
     private var hoveredIndex: Int?
-    private let minTabWidth: CGFloat = 100
+    private let minTabWidth: CGFloat = 40
     private let maxTabWidth: CGFloat = 220
     private let newTabWidth: CGFloat = 28
 
@@ -29,15 +29,26 @@ public final class TabStripView: NSView {
     private var tabWidth: CGFloat {
         guard !titles.isEmpty else { return 0 }
         let available = bounds.width - newTabWidth
-        return min(maxTabWidth, max(minTabWidth, available / CGFloat(titles.count)))
+        // Tabs shrink past 100 pt so that a dozen of them, plus the `+`, still fit
+        // inside the strip instead of running off its right edge.
+        return max(minTabWidth, min(maxTabWidth, available / CGFloat(titles.count)))
     }
 
     private func tabRect(_ index: Int) -> NSRect {
         NSRect(x: CGFloat(index) * tabWidth, y: 0, width: tabWidth, height: bounds.height)
     }
 
+    /// A tab that starts past the strip cannot be reached, so it is neither drawn
+    /// nor clickable; it only exists in the model.
+    private func isOnStrip(_ index: Int) -> Bool {
+        tabRect(index).minX < bounds.width
+    }
+
     private var newTabRect: NSRect {
-        NSRect(x: CGFloat(titles.count) * tabWidth, y: 0, width: newTabWidth, height: bounds.height)
+        // Pinned inside the strip: with many tabs the row of tabs would otherwise
+        // push the `+` out of reach, which is the only way to open more.
+        let x = min(CGFloat(titles.count) * tabWidth, max(0, bounds.width - newTabWidth))
+        return NSRect(x: x, y: 0, width: newTabWidth, height: bounds.height)
     }
 
     private func closeRect(_ index: Int) -> NSRect {
@@ -106,7 +117,7 @@ public final class TabStripView: NSView {
         palette.bar.setFill()
         bounds.fill()
 
-        for (index, title) in titles.enumerated() {
+        for (index, title) in titles.enumerated() where isOnStrip(index) {
             let rect = tabRect(index)
             let isSelected = index == selectedIndex
             (isSelected ? palette.activeTab : palette.inactiveTab).setFill()
@@ -159,9 +170,14 @@ public final class TabStripView: NSView {
             delegate?.tabStripDidRequestNewTab(self)
             return
         }
-        for index in titles.indices where tabRect(index).contains(point) {
+        for index in titles.indices where isOnStrip(index) && tabRect(index).contains(point) {
             if closeRect(index).insetBy(dx: -4, dy: -4).contains(point) {
-                delegate?.tabStrip(self, didClose: index)
+                // The first click of a double-click closes the tab; the second
+                // arrives over whatever tab slid into its place, so it must not
+                // close again.
+                if event.clickCount == 1 {
+                    delegate?.tabStrip(self, didClose: index)
+                }
             } else if event.clickCount == 2 {
                 delegate?.tabStrip(self, didRequestRename: index)
             } else {
@@ -184,7 +200,7 @@ public final class TabStripView: NSView {
 
     public override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let newHover = titles.indices.first { tabRect($0).contains(point) }
+        let newHover = titles.indices.first { isOnStrip($0) && tabRect($0).contains(point) }
         if newHover != hoveredIndex {
             hoveredIndex = newHover
             needsDisplay = true

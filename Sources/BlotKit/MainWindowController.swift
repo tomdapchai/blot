@@ -116,7 +116,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             newTab()
             return
         }
-        for tabState in state.tabs {
+        // The selection is tracked by identity rather than by index: skipping a
+        // note that no longer exists shifts every later index, so the saved index
+        // would point at a different tab than the one that was selected.
+        var selectedIndex: Int?
+        for (savedIndex, tabState) in state.tabs.enumerated() {
             let url = URL(fileURLWithPath: tabState.path)
             // A note deleted from disk since the last run is skipped: one missing
             // note must not stop the rest of the session from coming back.
@@ -127,6 +131,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
             tab.onSaveError = { [weak self] message in self?.showBanner(message) }
             tabs.append(tab)
+            if savedIndex == state.selectedIndex {
+                selectedIndex = tabs.count - 1
+            }
             if let bannerText = loaded.banner {
                 showBanner(bannerText)
             }
@@ -134,7 +141,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         if tabs.isEmpty {
             newTab()
         } else {
-            currentIndex = min(state.selectedIndex, tabs.count - 1)
+            // The selected tab was one of the skipped ones: fall back to the
+            // nearest surviving index instead of showing nothing.
+            currentIndex = selectedIndex ?? min(state.selectedIndex, tabs.count - 1)
             showCurrentTab()
         }
     }
@@ -151,17 +160,27 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     // MARK: - Tabs
 
     @objc public func newTab() {
+        guard let tab = makeTab() else { return }
+        tabs.append(tab)
+        currentIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    /// Builds a fresh untitled tab, or reports why it could not. Callers that are
+    /// about to close a tab use this *before* removing anything, so a notes folder
+    /// that refuses a new note leaves the window with an editor instead of blank.
+    @discardableResult
+    private func makeTab() -> TabController? {
         do {
             let package = try store.createUntitled()
             let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
             tab.load()
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
             tab.onSaveError = { [weak self] message in self?.showBanner(message) }
-            tabs.append(tab)
-            currentIndex = tabs.count - 1
-            showCurrentTab()
+            return tab
         } catch {
             showBanner("Could not create a note: \(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -190,6 +209,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     @objc public func closeCurrentTab() {
         guard tabs.indices.contains(currentIndex) else { return }
         let tab = tabs[currentIndex]
+
+        // The replacement is built before anything is torn down: if the notes
+        // folder refuses a new note, the close is abandoned and this tab stays
+        // open rather than leaving the window with no editor at all.
+        var replacement: TabController?
+        if tabs.count == 1 {
+            guard let made = makeTab() else { return }
+            replacement = made
+        }
+
         let isEmptyUntitled = tab.title.hasPrefix("Untitled") && tab.textView.string.isEmpty
         tab.flush()
         tab.teardown()
@@ -201,31 +230,50 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             closedTabURLs.append(tab.package.url)
         }
 
-        if tabs.isEmpty {
-            newTab()
+        if let replacement {
+            tabs.append(replacement)
+            currentIndex = 0
         } else {
             currentIndex = min(currentIndex, tabs.count - 1)
-            showCurrentTab()
         }
+        showCurrentTab()
     }
 
     @objc public func moveToTrash() {
         guard tabs.indices.contains(currentIndex) else { return }
         let tab = tabs[currentIndex]
+
+        // Same rule as closing: the last tab is only given up once its
+        // replacement exists.
+        var replacement: TabController?
+        if tabs.count == 1 {
+            guard let made = makeTab() else { return }
+            replacement = made
+        }
+
         tab.flush()
         do {
             try Deletion.delete(contentsOf: tab.package.url)
-            tab.teardown()
-            tabs.remove(at: currentIndex)
-            if tabs.isEmpty {
-                newTab()
-            } else {
-                currentIndex = min(currentIndex, tabs.count - 1)
-                showCurrentTab()
-            }
         } catch {
+            // Nothing closed, so the note created for the empty window is removed
+            // again instead of being left behind as a stray.
+            if let replacement {
+                replacement.teardown()
+                try? FileManager.default.removeItem(at: replacement.package.url)
+            }
             showBanner("Could not move the note to the Trash: \(error.localizedDescription)")
+            return
         }
+
+        tab.teardown()
+        tabs.remove(at: currentIndex)
+        if let replacement {
+            tabs.append(replacement)
+            currentIndex = 0
+        } else {
+            currentIndex = min(currentIndex, tabs.count - 1)
+        }
+        showCurrentTab()
     }
 
     @objc public func nextTab() {
