@@ -40,7 +40,7 @@ rich text (bold/italic/colour), plugins, iOS.
 | Storage | `.note` package (a directory Finder shows as one file) | Autosave rewrites only the small text file; image bytes are written once. Atomic and fast. |
 | Note location | `~/Library/Application Support/Blot/Notes/` | Notes are app-owned data, not user documents. Survives reboot, is included in Time Machine, and stays out of the user's browsing. Relocatable in Preferences. |
 | Text engine | TextKit 1 unless the spike shows TextKit 2 handles attachments cleanly | TextKit 2 optimises for huge documents (not our case) and is weakest at custom attachments (our core feature). |
-| Theme | Follow system light/dark. Flat colours. No visual-effect views. | macOS 26 glass effects are opt-in via stock chrome; we draw our own titlebar strip. |
+| Theme | Light by default. The View menu can pin Light, Dark or System. Flat colours, no visual-effect views. | The reference app (NotepadNext) is a white page with grey chrome, and the user prefers writing on white. macOS 26 glass effects are opt-in via stock chrome; we draw our own titlebar strip. |
 
 ## 5. Data model
 
@@ -265,7 +265,7 @@ an orphan and is removed on the next successful save.
 - ⌘W on the last tab replaces it with a fresh untitled note rather than leaving
   a blank window. If the note being closed is empty and still named
   `Untitled…`, its package is deleted.
-- Appearance follows the system by default; the View menu can pin Light or Dark.
+- Appearance is **light by default**; the View menu can pin Light, Dark or System.
 - Session (tab order, current tab, per-tab caret and scroll) is stored in
   `UserDefaults` and restored synchronously at launch.
 
@@ -297,7 +297,7 @@ One small window, three groups, no tabs, no animation:
 | Text | Font family (monospace / proportional list) | monospace (SF Mono) |
 | Text | Default size for new tabs | 13 pt |
 | Text | Behaviour | word-wrap toggle, spell-check toggle |
-| Appearance | System / Light / Dark | System |
+| Appearance | Light / Dark / System | Light |
 
 ## 13. Menus and shortcuts
 

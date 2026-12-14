@@ -3663,7 +3663,7 @@ public final class Preferences {
     }
 
     public var appearance: Appearance {
-        get { Appearance(rawValue: defaults.string(forKey: "appearance") ?? "system") ?? .system }
+        get { Appearance(rawValue: defaults.string(forKey: "appearance") ?? "light") ?? .light }
         set { defaults.set(newValue.rawValue, forKey: "appearance") }
     }
 }
@@ -4474,7 +4474,7 @@ public enum Menus {
         viewMenu.addItem(withTitle: "Larger Image", action: #selector(MainWindowController.growImage(_:)), keyEquivalent: String(UnicodeScalar(NSDownArrowFunctionKey)!))
         viewMenu.addItem(withTitle: "Smaller Image", action: #selector(MainWindowController.shrinkImage(_:)), keyEquivalent: String(UnicodeScalar(NSUpArrowFunctionKey)!))
         viewMenu.addItem(.separator())
-        for (title, value) in [("System Appearance", "system"), ("Light", "light"), ("Dark", "dark")] {
+        for (title, value) in [("Light Appearance", "system"), ("Light", "light"), ("Dark", "dark")] {
             let item = NSMenuItem(title: title, action: #selector(MainWindowController.setAppearance(_:)), keyEquivalent: "")
             item.representedObject = value
             viewMenu.addItem(item)
@@ -4563,9 +4563,9 @@ public final class PreferencesWindowController: NSWindowController {
         spellCheckbox.state = prefs.spellCheck ? .on : .off
         spellCheckbox.target = self
         spellCheckbox.action = #selector(toggleSpellCheck)
-        appearancePopup.addItems(withTitles: ["System", "Light", "Dark"])
+        appearancePopup.addItems(withTitles: ["Light", "Dark", "System"])
         appearancePopup.selectItem(
-            at: ["system", "light", "dark"].firstIndex(of: prefs.appearance.rawValue) ?? 0
+            at: ["light", "dark", "system"].firstIndex(of: prefs.appearance.rawValue) ?? 0
         )
         appearancePopup.target = self
         appearancePopup.action = #selector(appearanceChanged)
@@ -4629,7 +4629,7 @@ public final class PreferencesWindowController: NSWindowController {
     }
 
     @objc private func appearanceChanged() {
-        let values = ["system", "light", "dark"]
+        let values = ["light", "dark", "system"]
         Preferences.shared.appearance = Preferences.Appearance(rawValue: values[appearancePopup.indexOfSelectedItem]) ?? .system
         AppDelegate.applyAppearance()
     }
@@ -4732,6 +4732,8 @@ class's stored properties, which Task 15 already declares without `private`.
 ```swift
     public static func applyAppearance() {
         switch Preferences.shared.appearance {
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         case .system: NSApp.appearance = nil
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
