@@ -158,6 +158,10 @@ public final class EditorTextView: NSTextView {
 
     // MARK: - Paste
 
+    /// Only `pasteboard` is ever read. `super.paste` is deliberately never
+    /// called: it reads `NSPasteboard.general`, which would ignore the injected
+    /// pasteboard and let a test read (or import) the user's real clipboard.
+    /// Content the text view does not handle is a no-op.
     public override func paste(_ sender: Any?) {
         guard !isReadOnly else { return }
 
@@ -171,10 +175,7 @@ public final class EditorTextView: NSTextView {
 
         if let text = pasteboard.string(forType: .string) {
             insertText(text, replacementRange: selectedRange())
-            return
         }
-
-        super.paste(sender)
     }
 
     public func insertImageAttachment(hash: String, width: Double?) {

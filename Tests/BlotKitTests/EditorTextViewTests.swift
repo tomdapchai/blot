@@ -157,6 +157,18 @@ final class EditorTextViewTests {
         #expect(fake.changeCount > 0)
     }
 
+    @Test func PasteReadsOnlyTheInjectedPasteboard() {
+        let editor = makeEditor()
+        let pasteboard = scratchPasteboard()          // cleared, holds nothing
+        editor.pasteboard = pasteboard
+        editor.insertText("before", replacementRange: NSRange(location: 0, length: 0))
+        editor.setSelectedRange(NSRange(location: 6, length: 0))
+
+        editor.paste(nil)
+
+        #expect(editor.string == "before")
+    }
+
     @Test func ReadOnlyDisablesPasteAndTyping() {
         let editor = makeEditor()
         editor.isReadOnly = true
