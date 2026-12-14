@@ -112,12 +112,8 @@ public final class EditorTextView: NSTextView {
         let attributed = NSMutableAttributedString(
             attributedString: BlockConversion.attributedString(from: note, attributes: baseAttributes)
         )
-        attributed.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attributed.length)) { value, _, _ in
-            if let attachment = value as? BlotAttachment {
-                attachment.sizeSource = self
-            }
-        }
         storage.setAttributedString(attributed)
+        wire(storage)
         setSelectedRange(NSRange(location: 0, length: 0))
     }
 
@@ -181,7 +177,6 @@ public final class EditorTextView: NSTextView {
     public func insertImageAttachment(hash: String, width: Double?) {
         guard !isReadOnly, let storage = textStorage else { return }
         let attachment = BlotAttachment(hash: hash, width: width)
-        attachment.sizeSource = self
 
         let insertion = NSMutableAttributedString()
         let caret = selectedRange()
@@ -195,15 +190,122 @@ public final class EditorTextView: NSTextView {
         guard shouldChangeText(in: caret, replacementString: insertion.string) else { return }
         storage.replaceCharacters(in: caret, with: insertion)
         didChangeText()
+        wire(storage)
         setSelectedRange(NSRange(location: caret.location + insertion.length, length: 0))
         scrollRangeToVisible(selectedRange())
+    }
+
+    // MARK: - Images
+
+    /// Gives every image attachment the editor as its size and image source and
+    /// installs the drawing cell. Idempotent: an attachment that already has a
+    /// cell keeps it, so a second pass cannot orphan a cell AppKit is using.
+    private func wire(_ storage: NSAttributedString) {
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+            guard let attachment = value as? BlotAttachment else { return }
+            attachment.sizeSource = self
+            attachment.imageProvider = self
+            // `NSTextAttachment` lazily hands out a plain default cell, so a nil
+            // check is not enough: replace anything that is not already ours.
+            if !(attachment.attachmentCell is ImageAttachmentCell) {
+                attachment.attachmentCell = ImageAttachmentCell(attachment: attachment)
+            }
+        }
+    }
+
+    /// The attachment at `index`, or immediately before it. A click on the
+    /// right half of a wide attachment glyph resolves to the trailing insertion
+    /// index, so the preceding character has to be considered too.
+    private func attachment(at index: Int) -> BlotAttachment? {
+        guard let storage = textStorage else { return nil }
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
+            if let attachment = storage.attribute(.attachment, at: candidate, effectiveRange: nil) as? BlotAttachment {
+                return attachment
+            }
+        }
+        return nil
+    }
+
+    private func attachmentAtCaret() -> (BlotAttachment, NSRange)? {
+        guard let storage = textStorage else { return nil }
+        let caret = selectedRange()
+        let candidates = [caret.location, max(0, caret.location - 1)]
+        for candidate in candidates {
+            guard candidate < storage.length else { continue }
+            var range = NSRange()
+            if let attachment = storage.attribute(.attachment, at: candidate, effectiveRange: &range) as? BlotAttachment {
+                return (attachment, range)
+            }
+        }
+        return nil
+    }
+
+    public func resizeImageInPlace(factor: CGFloat) {
+        guard let (attachment, range) = attachmentAtCaret() else { return }
+        let current = attachment.width
+            ?? Double(attachment.attachmentCell?.cellSize().width ?? availableWidth)
+        attachment.width = max(40, current * Double(factor))
+        relayoutAttachment(range)
+    }
+
+    @objc public func fitImageToWidth() {
+        guard let (attachment, range) = attachmentAtCaret() else { return }
+        attachment.width = nil
+        relayoutAttachment(range)
+    }
+
+    public func resetImageSize() {
+        guard let (attachment, range) = attachmentAtCaret() else { return }
+        attachment.width = nil
+        relayoutAttachment(range)
+    }
+
+    /// Asks the delegate to show the full-resolution asset in the overlay. The
+    /// bitmap is read there, on demand, and nowhere on the drawing path.
+    @objc public func openFullSize() {
+        guard let (attachment, _) = attachmentAtCaret() else { return }
+        editorDelegate?.editor(self, requestZoom: attachment.assetHash)
+    }
+
+    private func relayoutAttachment(_ range: NSRange) {
+        textStorage?.edited(.editedAttributes, range: range, changeInLength: 0)
+        layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+        layoutManager?.invalidateDisplay(forCharacterRange: range)
+        editorDelegate?.editorTextDidChange(self)
     }
 
     // MARK: - Key handling
 
     public override func keyDown(with event: NSEvent) {
         if keyInterceptor?(event) == true { return }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains([.option, .command]) {
+            // `specialKey` alone is not dependable for arrows once Option is
+            // down, so the raw key codes act as the fallback.
+            if event.specialKey == .downArrow || event.keyCode == 125 {
+                resizeImageInPlace(factor: 1.1)
+                return
+            }
+            if event.specialKey == .upArrow || event.keyCode == 126 {
+                resizeImageInPlace(factor: 0.9)
+                return
+            }
+        }
         super.keyDown(with: event)
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            // `characterIndexForInsertion(at:)` takes view coordinates, so the
+            // point must not have the text container inset subtracted.
+            let point = convert(event.locationInWindow, from: nil)
+            let index = characterIndexForInsertion(at: point)
+            if let attachment = attachment(at: index) {
+                editorDelegate?.editor(self, requestZoom: attachment.assetHash)
+                return
+            }
+        }
+        super.mouseDown(with: event)
     }
 
     // MARK: - Change notification
@@ -218,5 +320,15 @@ extension EditorTextView: ImageSizing {
     public var availableWidth: CGFloat {
         let containerWidth = textContainer?.containerSize.width ?? bounds.width
         return max(40, containerWidth - textContainerInset.width * 2)
+    }
+}
+
+extension EditorTextView: ImageProviding {
+    public func thumbnail(for hash: String) -> NSImage? {
+        editorDelegate?.editor(self, thumbnailFor: hash)
+    }
+
+    public func fullImage(for hash: String) -> NSImage? {
+        editorDelegate?.editor(self, fullImageFor: hash)
     }
 }

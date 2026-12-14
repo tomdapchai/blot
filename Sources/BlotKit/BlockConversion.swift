@@ -16,6 +16,8 @@ public final class BlotAttachment: NSTextAttachment {
     public var width: Double?
     /// Supplies the text container width so the cell can fit images to it.
     public weak var sizeSource: ImageSizing?
+    /// Supplies thumbnails for drawing and the full bitmap for the overlay.
+    public weak var imageProvider: ImageProviding?
 
     public init(hash: String, width: Double?) {
         self.assetHash = hash
