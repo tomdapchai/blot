@@ -7,10 +7,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     var tabs: [TabController] = []
     var currentIndex = 0
     var closedTabURLs: [URL] = []
-    /// Task 16 stores its preferences window here. Declared as the superclass
-    /// because that window's type does not exist yet; the assignment there is
-    /// unchanged.
-    var preferencesController: NSWindowController?
+    var preferencesController: PreferencesWindowController?
 
     private let tabStrip = TabStripView()
     private let container = AppearanceReportingView()
@@ -436,6 +433,66 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     private final class CaptureWindow: NSWindow {
         override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
             frameRect
+        }
+    }
+
+    public var currentTab: TabController? {
+        tabs.indices.contains(currentIndex) ? tabs[currentIndex] : nil
+    }
+
+    @objc public func showPreferences(_ sender: Any?) {
+        if preferencesController == nil {
+            preferencesController = PreferencesWindowController()
+        }
+        preferencesController?.showWindow(nil)
+        preferencesController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc public func saveCurrentTab(_ sender: Any?) { currentTab?.saveNow() }
+
+    @objc public func zoomIn(_ sender: Any?) {
+        guard let tab = currentTab else { return }
+        tab.fontSize = min(32, tab.fontSize + 1)
+    }
+
+    @objc public func zoomOut(_ sender: Any?) {
+        guard let tab = currentTab else { return }
+        tab.fontSize = max(9, tab.fontSize - 1)
+    }
+
+    @objc public func actualSize(_ sender: Any?) {
+        currentTab?.fontSize = Preferences.shared.fontSize
+    }
+
+    @objc public func growImage(_ sender: Any?) { currentTab?.textView.resizeImageInPlace(factor: 1.1) }
+
+    @objc public func shrinkImage(_ sender: Any?) { currentTab?.textView.resizeImageInPlace(factor: 0.9) }
+
+    @objc public func setAppearance(_ sender: NSMenuItem) {
+        let value = (sender.representedObject as? String) ?? "system"
+        Preferences.shared.appearance = Preferences.Appearance(rawValue: value) ?? .system
+        AppDelegate.applyAppearance()
+    }
+
+    @objc public func selectTabByNumber(_ sender: NSMenuItem) {
+        selectTab(at: sender.tag - 1)
+    }
+
+    @objc public func revealCurrentNote(_ sender: Any?) {
+        guard let url = currentTab?.package.url else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    @objc public func reopenClosedTab(_ sender: Any?) {
+        while let url = closedTabURLs.popLast() {
+            guard let package = try? store.open(url: url) else { continue }
+            let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+            tab.load()
+            tab.onTextChange = { [weak self] in self?.refreshTitles() }
+            tabs.append(tab)
+            currentIndex = tabs.count - 1
+            showCurrentTab()
+            return
         }
     }
 

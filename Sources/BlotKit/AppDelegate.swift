@@ -19,6 +19,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.window?.makeKeyAndOrderFront(nil)
         windowController = controller
 
+        Menus.install(target: controller)
+
         NSApp.activate(ignoringOtherApps: true)
 
         // A direct launch of the binary (as `uicheck.sh` does, so the throwaway
