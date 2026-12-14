@@ -1,0 +1,167 @@
+import AppKit
+import NoteCore
+
+public final class TabController: NSObject, EditorTextViewDelegate {
+    public let package: NotePackage
+    public let textView: EditorTextView
+    public let scrollView: NSScrollView
+    public private(set) var readOnly: Bool
+
+    private let cache: ImageCache
+    private var autosave: AutosaveController?
+    private var completion: CompletionController?
+    private var loadedNote: Note = Note(blocks: [])
+    /// Set by `editor(_:storeImage:)` when an asset has just been written. The
+    /// note cannot be saved yet: the editor inserts the attachment *after* the
+    /// delegate returns, and `NotePackage.save` garbage-collects every asset the
+    /// saved note does not reference, so a save at store time would delete the
+    /// file the paste just wrote. The first change after a store is that
+    /// insertion, and it saves straight away instead of waiting for the debounce.
+    private var storedAssetAwaitingSave = false
+
+    public var onTextChange: (() -> Void)?
+
+    /// Why the note is read-only, as reported by the last `load()`. The window
+    /// shows the matching banner; `readOnly` alone cannot say why.
+    public private(set) var readOnlyReason: ReadOnlyReason?
+
+    public init(package: NotePackage, fontSize: CGFloat, readOnly: Bool) {
+        self.package = package
+        self.readOnly = readOnly
+        self.cache = ImageCache(packageURL: package.url)
+        self.scrollView = NSScrollView()
+        self.textView = EditorTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        super.init()
+
+        textView.editorDelegate = self
+        textView.isReadOnly = readOnly
+        textView.applyTheme(fontSize: fontSize, monospaced: Preferences.shared.monospacedFont)
+        textView.isContinuousSpellCheckingEnabled = Preferences.shared.spellCheck
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = Preferences.shared.wordWrap
+
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = Theme.backgroundColor()
+
+        autosave = AutosaveController { [weak self] in self?.saveNow() }
+        completion = CompletionController(textView: textView)
+    }
+
+    public var title: String { package.name }
+
+    public var fontSize: CGFloat {
+        get { textView.fontSize }
+        set { textView.applyTheme(fontSize: newValue, monospaced: Preferences.shared.monospacedFont) }
+    }
+
+    @discardableResult
+    public func load() -> LoadedNote {
+        let loaded = (try? package.load()) ?? LoadedNote(note: Note(blocks: []))
+        loadedNote = loaded.note
+        if let reason = loaded.readOnly {
+            readOnly = true
+            readOnlyReason = reason
+            textView.isReadOnly = true
+        }
+        textView.setNote(loaded.note)
+        return loaded
+    }
+
+    public func saveNow() {
+        guard !readOnly else { return }
+        let note = textView.noteContents()
+        do {
+            try package.save(note)
+            loadedNote = note
+        } catch {
+            NSLog("Blot: save failed for \(package.url.path): \(error)")
+        }
+    }
+
+    public func flush() {
+        autosave?.flush()
+    }
+
+    public func teardown() {
+        autosave?.stop()
+        completion?.dismiss()
+    }
+
+    public func captureState() -> TabState {
+        let origin = scrollView.contentView.bounds.origin
+        let selection = textView.selectedRange()
+        return TabState(
+            path: package.url.path,
+            caret: selection.location,
+            selectionLength: selection.length,
+            scrollX: Double(origin.x),
+            scrollY: Double(origin.y),
+            fontSize: Double(textView.fontSize)
+        )
+    }
+
+    public func restore(state: TabState) {
+        fontSize = CGFloat(state.fontSize)
+        let length = (textView.string as NSString).length
+        let location = min(state.caret, length)
+        let selectionLength = min(state.selectionLength, max(0, length - location))
+        textView.setSelectedRange(NSRange(location: location, length: selectionLength))
+        scrollView.contentView.scroll(to: NSPoint(x: state.scrollX, y: state.scrollY))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    // MARK: - EditorTextViewDelegate
+
+    public func editorTextDidChange(_ editor: EditorTextView) {
+        autosave?.markDirty()
+        // The change that follows an image store is the editor inserting the
+        // attachment. Saving here is what makes a pasted screenshot durable and
+        // what keeps the asset out of the next save's garbage collection; every
+        // other change waits for the debounce.
+        if storedAssetAwaitingSave {
+            storedAssetAwaitingSave = false
+            autosave?.flush()
+        }
+        completion?.refresh()
+        onTextChange?()
+    }
+
+    public func editor(_ editor: EditorTextView, storeImage data: Data) -> String? {
+        // A read-only note is never modified, its assets included: the note on
+        // disk could not reference the new file anyway.
+        guard !readOnly else { return nil }
+
+        let prepared: Data
+        if let result = try? ImageDownscale.fit(data, maxDimension: Assets.maxPixelDimension),
+           case .scaled(let scaled, _, _) = result {
+            prepared = scaled
+        } else {
+            prepared = data
+        }
+        do {
+            let hash = try package.writeAsset(prepared)
+            storedAssetAwaitingSave = true
+            return hash
+        } catch {
+            NSLog("Blot: could not store image: \(error)")
+            return nil
+        }
+    }
+
+    public func editor(_ editor: EditorTextView, thumbnailFor hash: String) -> NSImage? {
+        cache.thumbnail(hash: hash)
+    }
+
+    public func editor(_ editor: EditorTextView, fullImageFor hash: String) -> NSImage? {
+        cache.fullImage(hash: hash)
+    }
+
+    public func editor(_ editor: EditorTextView, requestZoom hash: String) {
+        guard let image = cache.fullImage(hash: hash), let window = textView.window else { return }
+        ImageOverlayView.present(image: image, in: window)
+    }
+}

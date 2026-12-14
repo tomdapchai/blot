@@ -1,0 +1,46 @@
+import AppKit
+import NoteCore
+
+public final class Preferences {
+    public static let shared = Preferences()
+    private let defaults = UserDefaults.standard
+
+    public var notesFolderPath: String {
+        get { defaults.string(forKey: "notesFolderPath") ?? NoteStore.defaultFolderURL.path }
+        set { defaults.set(newValue, forKey: "notesFolderPath") }
+    }
+
+    public var notesFolderURL: URL { URL(fileURLWithPath: notesFolderPath) }
+
+    public var fontSize: CGFloat {
+        get {
+            let value = defaults.double(forKey: "fontSize")
+            return value > 0 ? CGFloat(value) : Theme.editorFontSize
+        }
+        set { defaults.set(Double(newValue), forKey: "fontSize") }
+    }
+
+    public var monospacedFont: Bool {
+        get { defaults.object(forKey: "monospacedFont") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "monospacedFont") }
+    }
+
+    public var spellCheck: Bool {
+        get { defaults.object(forKey: "spellCheck") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "spellCheck") }
+    }
+
+    public var wordWrap: Bool {
+        get { defaults.object(forKey: "wordWrap") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "wordWrap") }
+    }
+
+    public enum Appearance: String {
+        case system, light, dark
+    }
+
+    public var appearance: Appearance {
+        get { Appearance(rawValue: defaults.string(forKey: "appearance") ?? "system") ?? .system }
+        set { defaults.set(newValue.rawValue, forKey: "appearance") }
+    }
+}
