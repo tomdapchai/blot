@@ -369,10 +369,11 @@ final class EditorTextViewTests {
         let inset = editor.textContainerInset
         let event = rightClick(editor, in: window, at: NSPoint(x: inset.width + 20, y: inset.height + 20))
 
-        guard let menu = editor.menu(for: event) else {
-            Issue.record("right-clicking the image returned no menu")
-            return
-        }
+        // `menu(for:)` presents the menu itself (AppKit would otherwise add its
+        // own AutoFill submenu to it), so the menu's contents are checked on the
+        // menu builder and the hit test on the view.
+        #expect(editor.attachmentHit(for: event) != nil)
+        let menu = editor.imageMenu()
 
         #expect(menu.items.map(\.title) == ["Larger", "Smaller", "Fit to Width", "Open Full Size"])
         #expect(menu.items[0].action == #selector(MainWindowController.growImage(_:)))
@@ -389,9 +390,19 @@ final class EditorTextViewTests {
         let inset = editor.textContainerInset
         let event = rightClick(editor, in: window, at: NSPoint(x: inset.width + 20, y: inset.height + 300))
 
-        let titles = editor.menu(for: event)?.items.map(\.title) ?? []
-        #expect(!titles.contains("Larger"))
-        #expect(!titles.contains("Open Full Size"))
+        #expect(editor.attachmentHit(for: event) == nil)
+    }
+
+    @Test func TheImageMenuDoesNotCarrySystemItems() {
+        let (_, editor) = makeWindowEditor()
+
+        let menu = editor.imageMenu()
+
+        // AppKit appends its AutoFill submenu when it presents a context menu,
+        // so anything without an action and without a submenu would be a system
+        // item that slipped in.
+        #expect(menu.items.allSatisfy { $0.action != nil })
+        #expect(menu.items.allSatisfy { $0.submenu == nil })
     }
 
     @Test func OpenFullSizeAsksForTheImageAtTheCaret() {

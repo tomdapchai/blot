@@ -13,7 +13,7 @@ public final class Preferences {
 
     private init() {
         if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
-            defaults = UserDefaults(suiteName: "blot.uicheck.\(override.hashValue)")
+            defaults = UserDefaults(suiteName: HarnessDefaults.suiteName(for: override))
                 ?? .standard
         } else {
             defaults = .standard

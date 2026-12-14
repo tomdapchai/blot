@@ -361,15 +361,48 @@ public final class EditorTextView: NSTextView {
 
     // MARK: - Context menu
 
-    public override func menu(for event: NSEvent) -> NSMenu? {
+    /// The attachment under a mouse event and its range, using the container
+    /// coordinates `characterIndexForInsertion(at:)` expects. A click on the
+    /// right half of a wide attachment resolves to the trailing insertion index,
+    /// so the preceding character is considered too.
+    func attachmentHit(for event: NSEvent) -> (attachment: BlotAttachment, range: NSRange)? {
         let point = convert(event.locationInWindow, from: nil)
         let containerPoint = NSPoint(
             x: point.x - textContainerInset.width,
             y: point.y - textContainerInset.height
         )
         let index = characterIndexForInsertion(at: containerPoint)
-        guard attachment(at: index) != nil else { return super.menu(for: event) }
+        guard let storage = textStorage else { return nil }
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
+            var range = NSRange()
+            if let attachment = storage.attribute(.attachment, at: candidate, effectiveRange: &range) as? BlotAttachment {
+                return (attachment, range)
+            }
+        }
+        return nil
+    }
 
+    /// Puts the caret on an attachment before its menu opens. Every action in
+    /// the menu works from the caret, and a right-click does not move it, so
+    /// without this "Larger" and the rest would act on whatever the caret
+    /// happened to be near instead of the image that was clicked.
+    private func focus(_ range: NSRange) {
+        setSelectedRange(NSRange(location: range.location, length: 0))
+    }
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        guard let hit = attachmentHit(for: event) else { return super.menu(for: event) }
+        focus(hit.range)
+        // Control-click reaches AppKit's context-menu path, which asks for this
+        // menu and then augments whatever it is given. Showing ours here and
+        // returning nil keeps that path clean too.
+        showImageMenu(at: convert(event.locationInWindow, from: nil))
+        return nil
+    }
+
+    private var isShowingImageMenu = false
+
+    func imageMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle: "Larger", action: #selector(MainWindowController.growImage(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Smaller", action: #selector(MainWindowController.shrinkImage(_:)), keyEquivalent: "")
@@ -378,7 +411,43 @@ public final class EditorTextView: NSTextView {
         return menu
     }
 
+    /// Shows the image menu directly instead of letting AppKit present the one
+    /// `menu(for:)` returns.
+    ///
+    /// AppKit augments a context menu shown from a text view with its own
+    /// "AutoFill" submenu, and it does that in the presentation path, on a menu
+    /// this view never sees: the returned menu holds only the four image actions
+    /// at every delegate callback (checked at `menuNeedsUpdate`, `menuWillOpen`,
+    /// after the open and at `menuDidClose`), yet the menu on screen carries
+    /// AutoFill. Presenting the menu ourselves is the only way to keep it to the
+    /// four actions. `menu(for:)` stays overridden for the paths that ask for a
+    /// menu rather than pop one up.
+    private func showImageMenu(at point: NSPoint) {
+        // The menu runs its own event-tracking loop, so a second request that
+        // arrives while it is up must not open a second menu on top of it.
+        guard !isShowingImageMenu else { return }
+        isShowingImageMenu = true
+        defer { isShowingImageMenu = false }
+        imageMenu().popUp(positioning: nil, at: point, in: self)
+    }
+
+    public override func rightMouseDown(with event: NSEvent) {
+        guard let hit = attachmentHit(for: event) else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        focus(hit.range)
+        showImageMenu(at: convert(event.locationInWindow, from: nil))
+    }
+
     public override func mouseDown(with event: NSEvent) {
+        // Control-click is the other way a context menu opens on macOS; it
+        // arrives as a left mouse down with the control modifier.
+        if event.modifierFlags.contains(.control), let hit = attachmentHit(for: event) {
+            focus(hit.range)
+            showImageMenu(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         if event.clickCount == 2 {
             // `characterIndexForInsertion(at:)` takes view coordinates, so the
             // point must not have the text container inset subtracted.

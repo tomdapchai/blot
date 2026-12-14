@@ -1,5 +1,22 @@
 import Foundation
 
+/// The defaults domain a harness run is isolated into.
+///
+/// The name has to depend only on `BLOT_SUPPORT_DIR`: the same directory must
+/// map to the same suite in every process, or a relaunch cannot see the session
+/// the previous run saved. `String.hashValue` is seeded randomly per process and
+/// must not be used for this.
+enum HarnessDefaults {
+    static func suiteName(for override: String) -> String {
+        let sanitized = override.replacingOccurrences(
+            of: "[^A-Za-z0-9]",
+            with: "_",
+            options: .regularExpression
+        )
+        return "blot.uicheck.\(sanitized)"
+    }
+}
+
 public struct TabState: Codable, Equatable {
     public var path: String
     public var caret: Int
@@ -41,7 +58,7 @@ public final class Session {
 
     public init(defaults: UserDefaults = .standard) {
         if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
-            self.defaults = UserDefaults(suiteName: "blot.uicheck.\(override.hashValue)") ?? defaults
+            self.defaults = UserDefaults(suiteName: HarnessDefaults.suiteName(for: override)) ?? defaults
         } else {
             self.defaults = defaults
         }
