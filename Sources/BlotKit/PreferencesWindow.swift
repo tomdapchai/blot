@@ -26,11 +26,27 @@ public final class PreferencesWindowController: NSWindowController {
     private let spellCheckbox = NSButton(checkboxWithTitle: "Check spelling", target: nil, action: nil)
     private let appearancePopup = NSPopUpButton()
 
+    public override func showWindow(_ sender: Any?) {
+        refreshFromPreferences()
+        super.showWindow(sender)
+    }
+
+    private func refreshFromPreferences() {
+        let prefs = Preferences.shared
+        folderField.stringValue = prefs.notesFolderPath
+        sizeSlider.doubleValue = Double(prefs.fontSize)
+        sizeLabel.stringValue = "\(Int(prefs.fontSize)) pt"
+        monoCheckbox.state = prefs.monospacedFont ? .on : .off
+        wrapCheckbox.state = prefs.wordWrap ? .on : .off
+        spellCheckbox.state = prefs.spellCheck ? .on : .off
+        appearancePopup.selectItem(
+            at: ["light", "dark", "system"].firstIndex(of: prefs.appearance.rawValue) ?? 0
+        )
+    }
+
     private func buildUI() {
         guard let content = window?.contentView else { return }
-        let prefs = Preferences.shared
 
-        folderField.stringValue = prefs.notesFolderPath
         folderField.lineBreakMode = .byTruncatingMiddle
         folderField.maximumNumberOfLines = 1
         folderField.usesSingleLineMode = true
@@ -39,21 +55,13 @@ public final class PreferencesWindowController: NSWindowController {
         let chooseButton = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder))
         sizeSlider.target = self
         sizeSlider.action = #selector(sizeChanged)
-        sizeSlider.doubleValue = Double(prefs.fontSize)
-        sizeLabel.stringValue = "\(Int(prefs.fontSize)) pt"
-        monoCheckbox.state = prefs.monospacedFont ? .on : .off
         monoCheckbox.target = self
         monoCheckbox.action = #selector(toggleMonospaced)
-        wrapCheckbox.state = prefs.wordWrap ? .on : .off
         wrapCheckbox.target = self
         wrapCheckbox.action = #selector(toggleWrap)
-        spellCheckbox.state = prefs.spellCheck ? .on : .off
         spellCheckbox.target = self
         spellCheckbox.action = #selector(toggleSpellCheck)
         appearancePopup.addItems(withTitles: ["Light", "Dark", "System"])
-        appearancePopup.selectItem(
-            at: ["light", "dark", "system"].firstIndex(of: prefs.appearance.rawValue) ?? 0
-        )
         appearancePopup.target = self
         appearancePopup.action = #selector(appearanceChanged)
 
@@ -106,6 +114,7 @@ public final class PreferencesWindowController: NSWindowController {
             folderField.widthAnchor.constraint(equalToConstant: 250),
             sizeSlider.widthAnchor.constraint(equalToConstant: 180),
         ])
+        refreshFromPreferences()
     }
 
     @objc private func chooseFolder() {
