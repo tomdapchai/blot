@@ -157,6 +157,20 @@ final class EditorTextViewTests {
         #expect(fake.changeCount > 0)
     }
 
+    @Test func OutdentWithoutIndentationKeepsImages() {
+        let editor = makeEditor()
+        editor.setNote(Note(blocks: [
+            .text("plain line\n"),
+            .image(hash: "img", width: nil),
+            .text("another\n"),
+        ]))
+        editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
+
+        editor.outdentSelection(nil)
+
+        #expect(editor.noteContents().imageHashes == ["img"])
+    }
+
     @Test func IndentPreservesImageAttachments() {
         let editor = makeEditor()
         editor.setNote(Note(blocks: [

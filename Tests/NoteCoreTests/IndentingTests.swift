@@ -79,6 +79,32 @@ final class IndentingTests {
         ])
     }
 
+    @Test func ChangesReproduceTheNewTextExactly() {
+        let cases: [(String, NSRange)] = [
+            ("hello", NSRange(location: 2, length: 0)),
+            ("one\ntwo\nthree", NSRange(location: 1, length: 7)),
+            ("\ta\n\tb\nc", NSRange(location: 0, length: 6)),
+            ("hello", NSRange(location: 0, length: 5)),
+            ("", NSRange(location: 0, length: 0)),
+        ]
+
+        for (text, selection) in cases {
+            for edit in [Indenting.indent(text, selection: selection),
+                         Indenting.outdent(text, selection: selection)] {
+                var replay = text as NSString
+                for change in edit.changes.sorted(by: { $0.location > $1.location }) {
+                    replay = replay.replacingCharacters(
+                        in: NSRange(location: change.location, length: change.removedLength),
+                        with: change.inserted
+                    ) as NSString
+                }
+                #expect(replay as String == edit.text)
+                #expect(edit.selection.location + edit.selection.length
+                        <= (edit.text as NSString).length)
+            }
+        }
+    }
+
     // MARK: - Added beyond the brief
 
     @Test func IndentKeepsUTF16OffsetsAcrossEmoji() {

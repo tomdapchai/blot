@@ -142,35 +142,34 @@ public final class EditorTextView: NSTextView {
         apply(Indenting.outdent(storage.string, selection: selectedRange()))
     }
 
+    /// Applies an indentation transform without ever replacing the storage as a
+    /// whole: a whole-storage replacement turns every image attachment into a
+    /// literal placeholder character. Only two outcomes are legal here — nothing
+    /// changed, or exactly the edits the transform reported.
     private func apply(_ edit: TextEdit) {
         guard let storage = textStorage else { return }
-        let whole = NSRange(location: 0, length: storage.length)
-        guard shouldChangeText(in: whole, replacementString: edit.text) else { return }
+        guard edit.text != storage.string else { return }
+        precondition(
+            !edit.changes.isEmpty,
+            "Indenting produced changed text without a change list"
+        )
 
-        if edit.changes.isEmpty {
-            // Fallback only: replacing everything flattens attachments, so this
-            // path is used just when the transform could not describe its edits.
-            storage.replaceCharacters(in: whole, with: edit.text)
-            storage.addAttributes(baseAttributes, range: NSRange(location: 0, length: storage.length))
-        } else {
-            // Last to first, so every earlier location is still valid. Characters
-            // outside the changed ranges — attachments included — are never
-            // touched, so their attributes survive.
-            for change in edit.changes.reversed() {
-                let location = min(max(0, change.location), storage.length)
-                let removed = min(max(0, change.removedLength), storage.length - location)
-                storage.replaceCharacters(
-                    in: NSRange(location: location, length: removed),
-                    with: change.inserted
+        // Last to first, so every earlier location is still valid. Characters
+        // outside the changed ranges — attachments included — are never touched.
+        for change in edit.changes.reversed() {
+            storage.replaceCharacters(
+                in: NSRange(location: change.location, length: change.removedLength),
+                with: change.inserted
+            )
+            let inserted = (change.inserted as NSString).length
+            if inserted > 0 {
+                // Only the newly inserted characters are given attributes, so an
+                // indented line keeps its tab stops without restyling its text.
+                storage.addAttribute(
+                    .paragraphStyle,
+                    value: baseAttributes[.paragraphStyle] as Any,
+                    range: NSRange(location: change.location, length: inserted)
                 )
-                let inserted = (change.inserted as NSString).length
-                if inserted > 0 {
-                    storage.addAttribute(
-                        .paragraphStyle,
-                        value: baseAttributes[.paragraphStyle] as Any,
-                        range: NSRange(location: location, length: inserted)
-                    )
-                }
             }
         }
 
