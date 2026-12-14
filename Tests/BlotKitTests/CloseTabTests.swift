@@ -123,6 +123,46 @@ final class CloseTabTests {
         #expect(banner == "Could not save the previous note, so it was kept open.")
     }
 
+    @Test func QuitIsBlockedWhenASaveFails() throws {
+        let store = NoteStore(folderURL: root)
+        let controller = MainWindowController(store: store)
+        let tab = controller.tabs[0]
+
+        tab.textView.string = "unsaved words"
+        tab.editorTextDidChange(tab.textView)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: tab.package.url.path
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: tab.package.url.path
+            )
+        }
+
+        #expect(controller.flushAllOrReportFailure() == false)
+        #expect(controller.tabs.count == 1)
+    }
+
+    @Test func DeletionRequiresAnEmptyPackageOnDisk() throws {
+        let store = NoteStore(folderURL: root)
+        let controller = MainWindowController(store: store)
+        let tab = controller.tabs[0]
+        let url = tab.package.url
+
+        // Content written directly to disk after the tab loaded: the text view
+        // still looks empty, but the package is not empty.
+        try tab.package.save(Note(blocks: [.text("written elsewhere")]))
+        #expect(tab.textView.string.isEmpty)
+
+        controller.closeCurrentTab()
+
+        #expect(FileManager.default.fileExists(atPath: url.path),
+                "a package holding text on disk is not deleted")
+        #expect(try tab.package.load().note.blocks == [.text("written elsewhere")])
+        #expect(controller.tabs.count == 1)
+        #expect(controller.tabs[0].package.url != url)
+    }
+
     @Test func ClosingAnEmptyWritableUntitledNoteDeletesIt() throws {
         let store = NoteStore(folderURL: root)
         let controller = MainWindowController(store: store)

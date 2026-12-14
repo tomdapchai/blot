@@ -53,6 +53,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let controller = windowController else { return .terminateNow }
+        guard controller.flushAllOrReportFailure() else {
+            let alert = NSAlert()
+            alert.messageText = "Some notes could not be saved."
+            alert.informativeText = "If you quit now, the changes that could not be written will be lost."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Anyway")
+            return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        }
+        return .terminateNow
+    }
+
     public func applicationWillResignActive(_ notification: Notification) {
         windowController?.flushAll()
     }

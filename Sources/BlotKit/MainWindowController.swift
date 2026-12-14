@@ -220,7 +220,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             placeholder.teardown()
             // Same rule as closing a tab: only an empty `Untitled…` note is
             // removed from disk. A named note or one with text is never deleted.
-            if placeholder.title.hasPrefix("Untitled") {
+            if placeholder.title.hasPrefix("Untitled"), packageIsEmpty(placeholder.package) {
                 try? FileManager.default.removeItem(at: placeholder.package.url)
             }
             tabs.removeAll()
@@ -270,7 +270,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         tab.teardown()
         tabs.remove(at: currentIndex)
 
-        if isDisposable {
+        if isDisposable, tab.title.hasPrefix("Untitled"), packageIsEmpty(tab.package) {
             try? FileManager.default.removeItem(at: tab.package.url)
         } else {
             closedTabURLs.append(tab.package.url)
@@ -460,6 +460,24 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
 
     public func flushAll() {
         for tab in tabs { tab.flush() }
+    }
+
+    /// Flushes every tab. Returns false if any tab still has unsaved changes.
+    @discardableResult
+    public func flushAllOrReportFailure() -> Bool {
+        var allSaved = true
+        for tab in tabs where !tab.flush() {
+            allSaved = false
+        }
+        return allSaved
+    }
+
+    /// Checks the package on disk rather than relying on the editor's text view:
+    /// another process may have written content since the tab was loaded.
+    private func packageIsEmpty(_ package: NotePackage) -> Bool {
+        guard let loaded = try? package.load() else { return false }
+        guard loaded.readOnly == nil else { return false }
+        return loaded.note.textLength == 0 && loaded.note.imageHashes.isEmpty
     }
 
     public func windowDidResignKey(_ notification: Notification) {
