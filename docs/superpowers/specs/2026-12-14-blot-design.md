@@ -262,6 +262,24 @@ an orphan and is removed on the next successful save.
 - Session (tab order, current tab, per-tab caret and scroll) is stored in
   `UserDefaults` and restored synchronously at launch.
 
+### 12.1 Delete and recovery
+
+Notes live in Application Support, so there is no casual Finder browsing to
+recover from. Deleting therefore never destroys anything:
+
+- `File → Move to Trash ⌘⌫` closes the tab and moves the whole `.note` package
+  to the **system Trash** with `FileManager.trashItem(at:)`. Finder lists it,
+  "Put Back" restores it to its original folder, and macOS applies its own
+  "remove items from Trash after 30 days" policy — the same retention the app
+  would otherwise have to implement and sweep itself.
+- If the move fails (volume gone, permissions), the note stays where it is, the
+  tab stays open, and a banner explains why. The app never falls back to
+  deleting.
+- Closing an *empty, never-typed* `Untitled…` tab deletes its package directly;
+  there is nothing in it to lose.
+- An in-app "Recently Deleted" sheet is deliberately not built for v1: the
+  system Trash already provides both the retention window and the restore path.
+
 ### Preferences
 
 One small window, three groups, no tabs, no animation:
@@ -278,7 +296,7 @@ One small window, three groups, no tabs, no animation:
 
 - App: About, Preferences ⌘, Quit ⌘Q
 - File: New ⌘N, Open ⌘O, Save ⌘S, Close Tab ⌘W, Reopen Closed Tab ⇧⌘T,
-  Reveal in Finder
+  Move to Trash ⌘⌫, Reveal in Finder
 - Edit: Undo ⌘Z, Redo ⇧⌘Z, Cut/Copy/Paste, Select All, Find ⌘F, Find Next ⌘G,
   Find Previous ⇧⌘G
 - View: Zoom In ⌘+, Zoom Out ⌘−, Actual Size ⌘0, Toggle Word Wrap,
@@ -295,6 +313,7 @@ Sources/NoteCore/            // Foundation only, no AppKit
     Assets.swift             // hashing, asset paths, image downscale helpers
     WordIndex.swift          // per-paragraph incremental index
     Indenting.swift          // tab / dedent / outdent transforms
+    Deletion.swift           // move to system Trash, failure handling
 Sources/BlotApp/             // AppKit
     main.swift
     AppDelegate.swift
@@ -350,6 +369,8 @@ Unit tests in `NoteCoreTests`:
   overwritten; a note with `version: 2` is refused the same way; a missing asset
   renders a placeholder and the note still saves; a save into a deleted folder
   fails without destroying the old `content`.
+- Deletion: moving a note to Trash relocates the whole package and it can be
+  restored from Finder; a failed move leaves the package and the tab untouched.
 
 Manual acceptance script (run before each release):
 
@@ -366,6 +387,8 @@ Manual acceptance script (run before each release):
 8. Force-quit during a save (SIGKILL while typing). Relaunch: note opens.
 9. Zoom one tab to 18 pt, then ⌘N: the new tab uses the Preferences default, not
    18 pt. Relaunch: the zoomed tab comes back at 18 pt.
+10. ⌘⌫ on a note: it appears in Finder's Trash and "Put Back" restores it with
+    its images intact.
 
 ## 17. Risks
 
