@@ -43,10 +43,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
 
         let accessory = NSTitlebarAccessoryViewController()
         accessory.view = tabStrip
-        accessory.layoutAttribute = .right
+        // `.left` anchors the strip immediately after the traffic lights. With
+        // `.right` the strip was right-aligned into the middle of the titlebar,
+        // which is where the gap before the first tab came from.
+        accessory.layoutAttribute = .left
         tabStrip.delegate = self
         window.addTitlebarAccessoryViewController(accessory)
-        tabStrip.frame = NSRect(x: 0, y: 0, width: 640, height: Theme.tabStripHeight)
+        sizeTabStrip()
 
         container.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(container)
@@ -69,6 +72,26 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     }
 
     // MARK: - Session
+
+    /// The titlebar places the strip after the traffic lights but never resizes
+    /// it, so its width is recomputed from the window instead of hard-coded:
+    /// the tabs then lay themselves out from the strip's x = 0, next to the
+    /// lights, at every window size.
+    private func sizeTabStrip() {
+        guard let window else { return }
+        let left = tabStrip.convert(NSPoint.zero, to: nil).x
+        tabStrip.frame = NSRect(
+            x: tabStrip.frame.minX,
+            y: 0,
+            width: max(0, window.frame.width - left),
+            height: Theme.tabStripHeight
+        )
+        tabStrip.needsDisplay = true
+    }
+
+    public func windowDidResize(_ notification: Notification) {
+        sizeTabStrip()
+    }
 
     private func restoreSession() {
         guard let state = session.load(), !state.tabs.isEmpty else {

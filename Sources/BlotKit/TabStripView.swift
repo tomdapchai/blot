@@ -46,13 +46,22 @@ public final class TabStripView: NSView {
     }
 
     public override func draw(_ dirtyRect: NSRect) {
+        // The strip paints its own background across its full bounds so the tab
+        // bar reads as a bar rather than a floating block: a plain fill, no
+        // material, no blur.
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
 
         for (index, title) in titles.enumerated() {
             let rect = tabRect(index)
             let isSelected = index == selectedIndex
-            (isSelected ? NSColor.textBackgroundColor : NSColor.windowBackgroundColor).setFill()
+            // `textBackgroundColor` equals the strip's own background in both
+            // appearances, which made the selected tab invisible; the
+            // unemphasized selection colour is a tab: darker than the bar in
+            // light mode, lighter in dark mode.
+            (isSelected
+                ? NSColor.unemphasizedSelectedContentBackgroundColor
+                : NSColor.windowBackgroundColor).setFill()
             rect.insetBy(dx: 0, dy: 2).fill()
 
             if index > 0 {
