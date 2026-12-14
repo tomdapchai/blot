@@ -111,9 +111,34 @@ final class NotePackageTests {
         let package = try makePackage()
         let kept = try package.writeAsset(Data("kept".utf8))
         let orphan = try package.writeAsset(Data("orphan".utf8))
+        // Backdate the orphan past the grace period; a fresh one is deliberately kept.
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-NotePackage.assetGracePeriod - 3600)],
+            ofItemAtPath: package.assetURL(for: orphan).path
+        )
         try package.save(Note(blocks: [.text("x"), .image(hash: kept, width: nil)]))
         #expect(package.assetExists(hash: kept))
         #expect(!(package.assetExists(hash: orphan)))
+    }
+
+    @Test func FreshUnreferencedAssetsAreKept() throws {
+        let package = try makePackage()
+        // An asset is written before the content that references it: a save landing in
+        // between file write and insertion must not collect it.
+        let fresh = try package.writeAsset(Data("just-pasted".utf8))
+        try package.save(Note(blocks: [.text("no images yet")]))
+        #expect(package.assetExists(hash: fresh))
+    }
+
+    @Test func OldUnreferencedAssetsAreCollected() throws {
+        let package = try makePackage()
+        let old = try package.writeAsset(Data("forgotten".utf8))
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-NotePackage.assetGracePeriod - 3600)],
+            ofItemAtPath: package.assetURL(for: old).path
+        )
+        try package.save(Note(blocks: [.text("no images")]))
+        #expect(package.assetExists(hash: old) == false)
     }
 
     @Test func GCIsSkippedWhenSaveFails() throws {

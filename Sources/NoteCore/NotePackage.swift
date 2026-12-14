@@ -195,13 +195,25 @@ public struct NotePackage: Sendable {
         }
     }
 
+    /// Assets written in the last day are never collected: an asset is created
+    /// before the note content that references it, and undo can un-reference it
+    /// temporarily. Collecting them immediately would delete live images.
+    static let assetGracePeriod: TimeInterval = 60 * 60 * 24
+
     private func garbageCollectAssets(referenced: Set<String>) throws {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: assetsURL.path)) ?? []
+        let cutoff = Date().addingTimeInterval(-NotePackage.assetGracePeriod)
+
         for name in names {
             let hash = (name as NSString).deletingPathExtension
-            if !referenced.contains(hash) {
-                try? FileManager.default.removeItem(at: assetsURL.appendingPathComponent(name))
-            }
+            guard !referenced.contains(hash) else { continue }
+
+            let url = assetsURL.appendingPathComponent(name)
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate) ?? Date()
+            guard modified < cutoff else { continue }
+
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
