@@ -1,0 +1,279 @@
+import AppKit
+import NoteCore
+
+public final class MainWindowController: NSWindowController, NSWindowDelegate, TabStripViewDelegate {
+    let store: NoteStore
+    private let session = Session()
+    var tabs: [TabController] = []
+    var currentIndex = 0
+    var closedTabURLs: [URL] = []
+    /// Task 16 stores its preferences window here. Declared as the superclass
+    /// because that window's type does not exist yet; the assignment there is
+    /// unchanged.
+    var preferencesController: NSWindowController?
+
+    private let tabStrip = TabStripView()
+    private let container = NSView()
+    private let banner = BannerView()
+    private var bannerHeight: NSLayoutConstraint!
+
+    public init(store: NoteStore) {
+        self.store = store
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.animationBehavior = .none
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.title = "Blot"
+        window.setFrameAutosaveName("BlotMainWindow")
+        super.init(window: window)
+        window.delegate = self
+        buildChrome()
+        restoreSession()
+    }
+
+    public required init?(coder: NSCoder) { nil }
+
+    private func buildChrome() {
+        guard let window, let content = window.contentView else { return }
+
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = tabStrip
+        accessory.layoutAttribute = .right
+        tabStrip.delegate = self
+        window.addTitlebarAccessoryViewController(accessory)
+        tabStrip.frame = NSRect(x: 0, y: 0, width: 640, height: Theme.tabStripHeight)
+
+        container.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(container)
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.isHidden = true
+        banner.onHide = { [weak self] in self?.bannerHeight.constant = 0 }
+        content.addSubview(banner)
+
+        bannerHeight = banner.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            container.topAnchor.constraint(equalTo: banner.bottomAnchor),
+            container.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            banner.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            banner.topAnchor.constraint(equalTo: content.topAnchor),
+            bannerHeight,
+        ])
+    }
+
+    // MARK: - Session
+
+    private func restoreSession() {
+        guard let state = session.load(), !state.tabs.isEmpty else {
+            newTab()
+            return
+        }
+        for tabState in state.tabs {
+            let url = URL(fileURLWithPath: tabState.path)
+            // A note deleted from disk since the last run is skipped: one missing
+            // note must not stop the rest of the session from coming back.
+            guard let package = try? store.open(url: url) else { continue }
+            let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+            let loaded = tab.load()
+            tab.restore(state: tabState)
+            tab.onTextChange = { [weak self] in self?.refreshTitles() }
+            tab.onSaveError = { [weak self] message in self?.showBanner(message) }
+            tabs.append(tab)
+            if let bannerText = loaded.banner {
+                showBanner(bannerText)
+            }
+        }
+        if tabs.isEmpty {
+            newTab()
+        } else {
+            currentIndex = min(state.selectedIndex, tabs.count - 1)
+            showCurrentTab()
+        }
+    }
+
+    private func persistSession() {
+        for tab in tabs { tab.flush() }
+        let state = SessionState(
+            tabs: tabs.map { $0.captureState() },
+            selectedIndex: currentIndex
+        )
+        session.save(state)
+    }
+
+    // MARK: - Tabs
+
+    @objc public func newTab() {
+        do {
+            let package = try store.createUntitled()
+            let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+            tab.load()
+            tab.onTextChange = { [weak self] in self?.refreshTitles() }
+            tab.onSaveError = { [weak self] message in self?.showBanner(message) }
+            tabs.append(tab)
+            currentIndex = tabs.count - 1
+            showCurrentTab()
+        } catch {
+            showBanner("Could not create a note: \(error.localizedDescription)")
+        }
+    }
+
+    @objc public func closeCurrentTab() {
+        guard tabs.indices.contains(currentIndex) else { return }
+        let tab = tabs[currentIndex]
+        let isEmptyUntitled = tab.title.hasPrefix("Untitled") && tab.textView.string.isEmpty
+        tab.flush()
+        tab.teardown()
+        tabs.remove(at: currentIndex)
+
+        if isEmptyUntitled {
+            try? FileManager.default.removeItem(at: tab.package.url)
+        } else {
+            closedTabURLs.append(tab.package.url)
+        }
+
+        if tabs.isEmpty {
+            newTab()
+        } else {
+            currentIndex = min(currentIndex, tabs.count - 1)
+            showCurrentTab()
+        }
+    }
+
+    @objc public func moveToTrash() {
+        guard tabs.indices.contains(currentIndex) else { return }
+        let tab = tabs[currentIndex]
+        tab.flush()
+        do {
+            try Deletion.delete(contentsOf: tab.package.url)
+            tab.teardown()
+            tabs.remove(at: currentIndex)
+            if tabs.isEmpty {
+                newTab()
+            } else {
+                currentIndex = min(currentIndex, tabs.count - 1)
+                showCurrentTab()
+            }
+        } catch {
+            showBanner("Could not move the note to the Trash: \(error.localizedDescription)")
+        }
+    }
+
+    @objc public func nextTab() {
+        guard tabs.count > 1 else { return }
+        selectTab(at: (currentIndex + 1) % tabs.count)
+    }
+
+    @objc public func previousTab() {
+        guard tabs.count > 1 else { return }
+        selectTab(at: (currentIndex - 1 + tabs.count) % tabs.count)
+    }
+
+    public func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        tabs[currentIndex].flush()
+        currentIndex = index
+        showCurrentTab()
+    }
+
+    private func showCurrentTab() {
+        guard tabs.indices.contains(currentIndex) else { return }
+        container.subviews.forEach { $0.removeFromSuperview() }
+        let scrollView = tabs[currentIndex].scrollView
+        scrollView.frame = container.bounds
+        scrollView.autoresizingMask = [.width, .height]
+        container.addSubview(scrollView)
+        window?.makeFirstResponder(tabs[currentIndex].textView)
+        refreshTitles()
+        updateWindowTitleForBanner()
+    }
+
+    private func refreshTitles() {
+        tabStrip.update(titles: tabs.map(\.title), selectedIndex: currentIndex)
+    }
+
+    private func updateWindowTitleForBanner() {
+        window?.title = tabs.indices.contains(currentIndex) ? tabs[currentIndex].title : "Blot"
+    }
+
+    public func showBanner(_ message: String) {
+        banner.show(message)
+        bannerHeight.constant = 24
+    }
+
+    // MARK: - TabStripViewDelegate
+
+    public func tabStripDidRequestNewTab(_ strip: TabStripView) { newTab() }
+
+    public func tabStrip(_ strip: TabStripView, didSelect index: Int) { selectTab(at: index) }
+
+    public func tabStrip(_ strip: TabStripView, didClose index: Int) {
+        selectTab(at: index)
+        closeCurrentTab()
+    }
+
+    public func tabStrip(_ strip: TabStripView, didRequestRename index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        let tab = tabs[index]
+
+        let alert = NSAlert()
+        alert.messageText = "Rename note"
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = tab.title
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != tab.title else { return }
+
+        let destination = tab.package.url
+            .deletingLastPathComponent()
+            .appendingPathComponent("\(name).note", isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            showBanner("A note named \"\(name)\" already exists.")
+            return
+        }
+
+        let state = tab.captureState()
+        tab.flush()
+        tab.teardown()
+        do {
+            try FileManager.default.moveItem(at: tab.package.url, to: destination)
+            let package = try store.open(url: destination)
+            let replacement = TabController(
+                package: package,
+                fontSize: CGFloat(state.fontSize),
+                readOnly: false
+            )
+            replacement.load()
+            replacement.restore(state: state)
+            replacement.onTextChange = { [weak self] in self?.refreshTitles() }
+            replacement.onSaveError = { [weak self] message in self?.showBanner(message) }
+            tabs[index] = replacement
+            selectTab(at: index)
+        } catch {
+            showBanner("Could not rename the note: \(error.localizedDescription)")
+        }
+    }
+
+    public func flushAll() {
+        for tab in tabs { tab.flush() }
+    }
+
+    public func windowDidResignKey(_ notification: Notification) {
+        flushAll()
+    }
+
+    public func saveStateOnQuit() {
+        persistSession()
+    }
+}
