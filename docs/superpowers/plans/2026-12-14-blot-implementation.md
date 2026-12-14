@@ -22,7 +22,7 @@
 - Bundle target under 3 MB; cold launch under 150 ms.
 - Test framework is swift-testing (`import Testing`, `@Test`, `#expect`); tests run with `./test.sh`, never bare `swift test` (XCTest is not installed with Command Line Tools).
 - Commit after every task.
-- UI verification uses Cap: `cap targets windows --json` to find the Blot window id, then `cap screenshot --window <id> --path <file>.png --json`. Requires Screen Recording permission for Cap; capture only the Blot window, never the whole screen. Save snapshots under `.superpowers/sdd/snapshots/`.
+- UI verification uses Cap: `cap targets windows --json` to find the Blot window id, then `cap screenshot --window <id> --path <file>.png --json`. Requires Screen Recording permission for Cap; capture only the Blot window, never the whole screen. Save snapshots under `.superpowers/sdd/snapshots/`. Trust an actual window capture over `cap doctor --json`, which reports `screenRecording: denied` on this machine even when captures succeed.
 
 ---
 
