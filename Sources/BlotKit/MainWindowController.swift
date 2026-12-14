@@ -437,6 +437,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             selectTab(at: index)
             return true
         } catch {
+            tabs.remove(at: index)
+            if tabs.isEmpty {
+                newTab()
+            } else {
+                currentIndex = min(index, tabs.count - 1)
+                showCurrentTab()
+            }
             showBanner("The note was renamed, but it could not be reopened. Use File → Open…")
             return false
         }
