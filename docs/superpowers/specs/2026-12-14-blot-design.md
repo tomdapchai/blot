@@ -113,8 +113,10 @@ complete version in place. This is the reason autosave can be silent: there is
 no partially written state to recover from and therefore no recovery UI.
 
 After a successful content write, delete any file in `assets/` whose hash is not
-referenced by the new content (orphan GC). GC never runs before the content
-write succeeds.
+referenced by the new content (orphan GC), but only once it has been unreferenced
+and untouched for 24 hours. Assets are written before the note references them,
+and undo can un-reference one temporarily, so collecting fresh assets would
+delete live images. GC never runs before the content write succeeds.
 
 **Shrink guard.** If a save would reduce the note's text length by more than
 80% *and* by more than 500 characters, the previous `content` is first copied
@@ -130,7 +132,6 @@ with no save step. No UI, no prompt; the file just exists.
 | Parent folder missing at save time | Save fails, red dot or banner on the tab, retried on the next trigger. Nothing is silently lost. |
 | Asset file missing at draw time | Draw a placeholder block with the note "Image missing (hash)". The note still opens and saves. |
 | Disk full | Same as any failed write: old `content` remains intact, banner shown, retry on next trigger. |
-
 ## 8. Autosave triggers
 
 | Trigger | Behaviour |
