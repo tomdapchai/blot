@@ -3,6 +3,12 @@ import NoteCore
 import Testing
 @testable import BlotKit
 
+/// Supplies an undo manager, which a text view outside a window does not have.
+private final class UndoHost: NSObject, NSTextViewDelegate {
+    let undoManager = UndoManager()
+    func undoManager(for view: NSTextView) -> UndoManager? { undoManager }
+}
+
 private final class FakeEditorDelegate: EditorTextViewDelegate {
     var storedImage: Data?
     var hashToReturn: String? = "hash1"
@@ -155,6 +161,31 @@ final class EditorTextViewTests {
         editor.editorDelegate = fake
         editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
         #expect(fake.changeCount > 0)
+    }
+
+    @Test func IndentIsUndoable() {
+        let editor = makeEditor()
+        let host = UndoHost()
+        editor.delegate = host
+        // A text view with no window has no undo manager, and without a run loop
+        // emitting events every edit would land in one undo group, so a single
+        // undo would revert the setup typing as well. Group explicitly instead,
+        // the way two separate user actions would group.
+        host.undoManager.groupsByEvent = false
+
+        host.undoManager.beginUndoGrouping()
+        editor.insertText("a\nb", replacementRange: NSRange(location: 0, length: 0))
+        host.undoManager.endUndoGrouping()
+
+        editor.setSelectedRange(NSRange(location: 0, length: 3))
+
+        host.undoManager.beginUndoGrouping()
+        editor.indentSelection(nil)
+        host.undoManager.endUndoGrouping()
+        #expect(editor.string == "\ta\n\tb")
+
+        host.undoManager.undo()
+        #expect(editor.string == "a\nb")
     }
 
     @Test func OutdentWithoutIndentationKeepsImages() {

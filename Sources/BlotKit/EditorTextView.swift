@@ -157,10 +157,11 @@ public final class EditorTextView: NSTextView {
         // Last to first, so every earlier location is still valid. Characters
         // outside the changed ranges — attachments included — are never touched.
         for change in edit.changes.reversed() {
-            storage.replaceCharacters(
-                in: NSRange(location: change.location, length: change.removedLength),
-                with: change.inserted
-            )
+            let range = NSRange(location: change.location, length: change.removedLength)
+            // Gate each edit the way a typing command would: this is what lets a
+            // delegate veto it and what registers it with the undo manager.
+            guard shouldChangeText(in: range, replacementString: change.inserted) else { return }
+            storage.replaceCharacters(in: range, with: change.inserted)
             let inserted = (change.inserted as NSString).length
             if inserted > 0 {
                 // Only the newly inserted characters are given attributes, so an

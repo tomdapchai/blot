@@ -92,7 +92,7 @@ final class IndentingTests {
             for edit in [Indenting.indent(text, selection: selection),
                          Indenting.outdent(text, selection: selection)] {
                 var replay = text as NSString
-                for change in edit.changes.sorted(by: { $0.location > $1.location }) {
+                for change in edit.changes.reversed() {
                     replay = replay.replacingCharacters(
                         in: NSRange(location: change.location, length: change.removedLength),
                         with: change.inserted
