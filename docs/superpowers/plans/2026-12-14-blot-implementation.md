@@ -4474,7 +4474,7 @@ public enum Menus {
         viewMenu.addItem(withTitle: "Larger Image", action: #selector(MainWindowController.growImage(_:)), keyEquivalent: String(UnicodeScalar(NSDownArrowFunctionKey)!))
         viewMenu.addItem(withTitle: "Smaller Image", action: #selector(MainWindowController.shrinkImage(_:)), keyEquivalent: String(UnicodeScalar(NSUpArrowFunctionKey)!))
         viewMenu.addItem(.separator())
-        for (title, value) in [("Light Appearance", "system"), ("Light", "light"), ("Dark", "dark")] {
+        for (title, value) in [("Light", "light"), ("Dark", "dark"), ("System", "system")] {
             let item = NSMenuItem(title: title, action: #selector(MainWindowController.setAppearance(_:)), keyEquivalent: "")
             item.representedObject = value
             viewMenu.addItem(item)
@@ -4735,8 +4735,6 @@ class's stored properties, which Task 15 already declares without `private`.
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         case .system: NSApp.appearance = nil
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
     }
 ```
