@@ -3,7 +3,22 @@ import NoteCore
 
 public final class Preferences {
     public static let shared = Preferences()
-    private let defaults = UserDefaults.standard
+
+    /// Under `BLOT_SUPPORT_DIR` the whole preference set is the harness's own.
+    /// Without this a capture run reads the user's notes folder — and would
+    /// create and delete notes there — and could rewrite their preferences on
+    /// top. The suite name matches `Session`'s, so one run is one isolated
+    /// domain instead of two half-overridden ones.
+    private let defaults: UserDefaults
+
+    private init() {
+        if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
+            defaults = UserDefaults(suiteName: "blot.uicheck.\(override.hashValue)")
+                ?? .standard
+        } else {
+            defaults = .standard
+        }
+    }
 
     public var notesFolderPath: String {
         get { defaults.string(forKey: "notesFolderPath") ?? NoteStore.defaultFolderURL.path }

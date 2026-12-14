@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Writes a .note package with text and two images, for UI checks."""
+"""Writes a .note package with text and three images, for UI checks.
+
+Usage: make_note.py <parent-dir> [stem]
+
+The package is <parent-dir>/<stem>.note. The stem is also the tab and window
+title, so `uicheck.sh` passes a unique one per run.
+"""
 import hashlib
 import json
 import os
@@ -27,7 +33,9 @@ def png(width, height, rgb):
 
 
 def main():
-    root = sys.argv[1]
+    parent = sys.argv[1]
+    stem = sys.argv[2] if len(sys.argv) > 2 else "UI Check"
+    root = os.path.join(parent, stem + ".note")
     assets = os.path.join(root, "assets")
     os.makedirs(assets, exist_ok=True)
 

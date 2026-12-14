@@ -24,9 +24,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // A direct launch of the binary (as `uicheck.sh` does, so the throwaway
         // support directory in the environment applies) never receives the
         // LaunchServices open event, so the note path arrives as a plain
-        // argument instead. Finder's hand-over is handled below.
-        for argument in CommandLine.arguments.dropFirst() where argument.hasSuffix(".note") {
-            controller.openNote(at: URL(fileURLWithPath: argument))
+        // argument instead. Finder's hand-over is handled below. An argument
+        // starting with "-" is a defaults override, not a path, however it ends.
+        if let notePath = CommandLine.arguments
+            .dropFirst()
+            .first(where: { !$0.hasPrefix("-") && $0.hasSuffix(".note") }) {
+            controller.openNote(at: URL(fileURLWithPath: notePath))
         }
     }
 
