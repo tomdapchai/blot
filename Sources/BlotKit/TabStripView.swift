@@ -45,39 +45,71 @@ public final class TabStripView: NSView {
         return NSRect(x: rect.maxX - 18, y: rect.midY - 6, width: 12, height: 12)
     }
 
-    // The strip is a bar, the active tab is the page it opens onto, and the
-    // inactive tabs are the bar again, so only the selected tab merges into the
-    // editor underneath.
-    private func stripFill() -> NSColor {
-        NSColor.underPageBackgroundColor
+    // The strip chooses its colours rather than asking the system for them: inside
+    // the vibrant titlebar the system "background" colours resolve to a mid grey
+    // (176) in light, not the near-white grey of the reference app, and no single
+    // system colour is both that and darker than the page in dark.
+    private struct Palette {
+        let bar: NSColor
+        let activeTab: NSColor
+        let inactiveTab: NSColor
+        let separator: NSColor
+        let activeTitle: NSColor
+        let inactiveTitle: NSColor
     }
 
-    private func activeTabFill() -> NSColor {
-        NSColor.textBackgroundColor
+    private func palette(for appearance: NSAppearance) -> Palette {
+        switch appearance.bestMatch(from: [.aqua, .darkAqua]) {
+        case .darkAqua:
+            return Palette(
+                bar: NSColor(white: 0.17, alpha: 1),
+                activeTab: NSColor(white: 0.13, alpha: 1),
+                inactiveTab: NSColor(white: 0.17, alpha: 1),
+                separator: NSColor(white: 0.24, alpha: 1),
+                activeTitle: NSColor(white: 0.92, alpha: 1),
+                inactiveTitle: NSColor(white: 0.62, alpha: 1)
+            )
+        default:
+            return Palette(
+                bar: NSColor(white: 0.92, alpha: 1),
+                activeTab: NSColor(white: 1.0, alpha: 1),
+                inactiveTab: NSColor(white: 0.88, alpha: 1),
+                separator: NSColor(white: 0.80, alpha: 1),
+                activeTitle: NSColor(white: 0.13, alpha: 1),
+                inactiveTitle: NSColor(white: 0.42, alpha: 1)
+            )
+        }
     }
 
-    private func inactiveTabFill() -> NSColor {
-        NSColor.underPageBackgroundColor
+    /// Every pixel of the strip is painted by `draw`, so no titlebar material may
+    /// show through behind it.
+    public override var isOpaque: Bool { true }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     public override func draw(_ dirtyRect: NSRect) {
-        // The strip paints its own background across its full bounds so the tab
-        // bar reads as a bar rather than a floating block: a plain fill, no
-        // material, no blur.
-        stripFill().setFill()
+        // Resolved per draw: the palette follows the view's effective appearance,
+        // so switching Light/Dark repaints the strip in the right colours.
+        let palette = palette(for: effectiveAppearance)
+
+        // Flat fills only: a bar, a tab the colour of the page it opens onto, and
+        // inactive tabs a shade off the bar. No material, no blur.
+        palette.bar.setFill()
         bounds.fill()
 
         for (index, title) in titles.enumerated() {
             let rect = tabRect(index)
             let isSelected = index == selectedIndex
-            // The active tab is the page colour, so it joins the editor below;
-            // the bar behind it is the greyer `underPageBackgroundColor`. An
-            // inactive tab keeps the bar's colour and is separated by a hairline.
-            (isSelected ? activeTabFill() : inactiveTabFill()).setFill()
+            (isSelected ? palette.activeTab : palette.inactiveTab).setFill()
             rect.fill()
 
+            // Between tabs only: the strip's left edge meets the first tab and its
+            // right edge is the bar, so neither gets a rule.
             if index > 0 {
-                NSColor.separatorColor.setFill()
+                palette.separator.setFill()
                 NSRect(x: rect.minX, y: 6, width: 1, height: rect.height - 12).fill()
             }
 
@@ -86,9 +118,7 @@ public final class TabStripView: NSView {
             style.lineBreakMode = .byTruncatingMiddle
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: isSelected
-                    ? NSColor.labelColor
-                    : NSColor.secondaryLabelColor,
+                .foregroundColor: isSelected ? palette.activeTitle : palette.inactiveTitle,
                 .paragraphStyle: style,
             ]
             (title as NSString).draw(in: textRect, withAttributes: attributes)
