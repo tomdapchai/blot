@@ -171,10 +171,14 @@ public final class CompletionController: NSObject {
     // MARK: - Keys
 
     /// Returns true only when the key was actually consumed. A panel that is
-    /// hidden, or a key it does not own, must fall through untouched so typing
-    /// and input-method composition are never disturbed.
+    /// hidden, a panel with nothing to offer, or a key it does not own must fall
+    /// through untouched so typing and input-method composition are never
+    /// disturbed. The marked-text check is repeated here on purpose: the panel
+    /// can still be on screen when an input method starts composing, and a Tab
+    /// or an arrow consumed mid-composition is visible corruption.
     public func handle(_ event: NSEvent) -> Bool {
-        guard isVisible else { return false }
+        guard isVisible, !textView.hasMarkedText() else { return false }
+        guard !items.isEmpty else { return false }
         // `NSEvent.SpecialKey` ships no `escape` member, so the key is matched
         // by its scalar value and by the physical key code.
         if event.keyCode == 53 || event.specialKey == NSEvent.SpecialKey(rawValue: 0x1B) {
@@ -208,8 +212,18 @@ public final class CompletionController: NSObject {
         tableView?.selectRowIndexes([next], byExtendingSelection: false)
     }
 
+    /// Replaces only the partial word under the caret. The range is recomputed
+    /// here rather than trusted from the last `updatePanel()`: the panel's
+    /// stored range is captured when it opens, so further typing, a caret move,
+    /// or an IME commit between opening and accepting would make it stale. The
+    /// stored range is only a fallback for a caret that no longer sits in a word.
     public func accept(completion: String?) {
-        guard let completion, let range = partialRange ?? currentPartialWordRange() else {
+        guard let completion else {
+            dismiss()
+            return
+        }
+        let range = currentPartialWordRange() ?? partialRange
+        guard let range, range.location <= (textView.string as NSString).length else {
             dismiss()
             return
         }
