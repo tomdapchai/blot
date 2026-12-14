@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Writes a .note package with text and two images, for UI checks."""
+import hashlib
+import json
+import os
+import struct
+import sys
+import zlib
+
+
+def png(width, height, rgb):
+    def chunk(tag, payload):
+        body = tag + payload
+        return struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    rows = b""
+    for y in range(height):
+        rows += b"\x00"
+        shade = 0.75 + 0.25 * (y / max(1, height - 1))
+        for _ in range(width):
+            rows += bytes(int(c * shade) for c in rgb)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(rows, 6))
+            + chunk(b"IEND", b""))
+
+
+def main():
+    root = sys.argv[1]
+    assets = os.path.join(root, "assets")
+    os.makedirs(assets, exist_ok=True)
+
+    images = (png(640, 360, (38, 166, 154)), png(320, 480, (239, 143, 61)))
+    hashes = []
+    for data in images:
+        digest = hashlib.sha256(data).hexdigest()
+        with open(os.path.join(assets, digest + ".png"), "wb") as handle:
+            handle.write(data)
+        hashes.append(digest)
+
+    note = {
+        "version": 1,
+        "blocks": [
+            {"type": "text", "text": "UI check note\n\tindented line\n"},
+            {"type": "image", "hash": hashes[0], "width": None},
+            {"type": "text", "text": "\ntext between two images\n"},
+            {"type": "image", "hash": hashes[1], "width": 240},
+            {"type": "text", "text": "\nafter the last image\n"},
+        ],
+    }
+    with open(os.path.join(root, "content"), "w") as handle:
+        json.dump(note, handle, indent=2)
+
+
+if __name__ == "__main__":
+    main()

@@ -20,6 +20,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController = controller
 
         NSApp.activate(ignoringOtherApps: true)
+
+        // A direct launch of the binary (as `uicheck.sh` does, so the throwaway
+        // support directory in the environment applies) never receives the
+        // LaunchServices open event, so the note path arrives as a plain
+        // argument instead. Finder's hand-over is handled below.
+        for argument in CommandLine.arguments.dropFirst() where argument.hasSuffix(".note") {
+            controller.openNote(at: URL(fileURLWithPath: argument))
+        }
+    }
+
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        guard let controller = windowController else { return }
+        for url in urls {
+            controller.openNote(at: url)
+        }
     }
 
     /// Applies the stored appearance. `nil` hands the decision back to the system.

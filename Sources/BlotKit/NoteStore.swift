@@ -43,6 +43,10 @@ public final class NoteStore {
     }
 
     public static var defaultFolderURL: URL {
+        if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
+            return URL(fileURLWithPath: override, isDirectory: true)
+                .appendingPathComponent("Notes", isDirectory: true)
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Support")

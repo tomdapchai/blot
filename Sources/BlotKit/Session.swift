@@ -40,7 +40,11 @@ public final class Session {
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+        if let override = ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] {
+            self.defaults = UserDefaults(suiteName: "blot.uicheck.\(override.hashValue)") ?? defaults
+        } else {
+            self.defaults = defaults
+        }
     }
 
     public func load() -> SessionState? {

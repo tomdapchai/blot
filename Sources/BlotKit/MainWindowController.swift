@@ -29,7 +29,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = "Blot"
-        window.setFrameAutosaveName("BlotMainWindow")
+        // A capture run (uicheck.sh sets BLOT_SUPPORT_DIR) uses a fixed frame:
+        // the demo note has to fit in one capture, and the user's saved window
+        // size must neither leak into that capture nor be overwritten by it.
+        if ProcessInfo.processInfo.environment["BLOT_SUPPORT_DIR"] == nil {
+            window.setFrameAutosaveName("BlotMainWindow")
+        } else {
+            window.setContentSize(NSSize(width: 960, height: 880))
+        }
         super.init(window: window)
         window.delegate = self
         applyWindowChrome()
@@ -156,6 +163,28 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         } catch {
             showBanner("Could not create a note: \(error.localizedDescription)")
         }
+    }
+
+    @objc public func openNote(at url: URL) {
+        guard let package = try? store.open(url: url) else {
+            showBanner("That is not a Blot note.")
+            return
+        }
+        let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+        tab.load()
+        tab.onTextChange = { [weak self] in self?.refreshTitles() }
+        tabs.append(tab)
+        currentIndex = tabs.count - 1
+        showCurrentTab()
+    }
+
+    @objc public func openDocument(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openNote(at: url)
     }
 
     @objc public func closeCurrentTab() {
