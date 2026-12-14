@@ -208,6 +208,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         tab.onSaveError = { [weak self] message in self?.showBanner(message) }
 
         if let placeholder {
+            guard placeholder.flush() else {
+                // Keep it: its in-memory state has not reached disk, so the
+                // package is the only copy of what the user had.
+                tabs.append(tab)
+                currentIndex = tabs.count - 1
+                showCurrentTab()
+                showBanner("Could not save the previous note, so it was kept open.")
+                return
+            }
             placeholder.teardown()
             // Same rule as closing a tab: only an empty `Untitled…` note is
             // removed from disk. A named note or one with text is never deleted.

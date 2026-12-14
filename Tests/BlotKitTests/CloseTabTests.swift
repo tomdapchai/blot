@@ -81,6 +81,48 @@ final class CloseTabTests {
                 "the note stays on disk")
     }
 
+    @Test func PlaceholderWithFailedSaveIsKept() throws {
+        let store = NoteStore(folderURL: root)
+        let controller = MainWindowController(store: store)
+        let placeholder = controller.tabs[0]
+        let placeholderURL = placeholder.package.url
+
+        // The note has text on disk, then the user clears it. The save of the
+        // empty text fails, so the empty text view hides the only copy on disk.
+        placeholder.textView.string = "old words"
+        placeholder.saveNow()
+        placeholder.textView.string = ""
+        #expect(placeholder.textView.string.isEmpty)
+        placeholder.editorTextDidChange(placeholder.textView)
+
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: placeholderURL.path
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: placeholderURL.path
+            )
+        }
+
+        let valid = try NotePackage.create(at: root.appendingPathComponent("Valid.note"))
+        try valid.save(Note(blocks: [.text("valid")]))
+        controller.openNote(at: valid.url)
+
+        #expect(FileManager.default.fileExists(atPath: placeholderURL.path),
+                "the unsaved placeholder package is still on disk")
+        #expect(controller.tabs.count == 2, "the placeholder is kept beside the opened note")
+        #expect(controller.tabs.first === placeholder)
+        #expect(controller.currentIndex == 1)
+        #expect(controller.tabs.last?.package.url == valid.url)
+
+        let banner = controller.window?.contentView?.subviews
+            .compactMap { $0 as? BannerView }
+            .flatMap { $0.subviews }
+            .compactMap { ($0 as? NSTextField)?.stringValue }
+            .first
+        #expect(banner == "Could not save the previous note, so it was kept open.")
+    }
+
     @Test func ClosingAnEmptyWritableUntitledNoteDeletesIt() throws {
         let store = NoteStore(folderURL: root)
         let controller = MainWindowController(store: store)
