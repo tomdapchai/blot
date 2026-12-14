@@ -1,8 +1,6 @@
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class SmokeTests: XCTestCase {
-    func testVersionIsExposed() {
-        XCTAssertEqual(noteCoreVersion, "0.1.0")
-    }
+@Test func versionIsExposed() {
+    #expect(noteCoreVersion == "0.1.0")
 }

@@ -6,7 +6,7 @@
 
 **Architecture:** A Foundation-only `NoteCore` library owns the note model, the `.note` package format, atomic saving, and text transforms. A `BlotKit` AppKit library owns the text view, image attachments, tabs and window. A five-line executable wires them together, and `build.sh` assembles the `.app` bundle with `swiftc`/SwiftPM — no Xcode IDE required.
 
-**Tech Stack:** Swift 5.9, AppKit, SwiftPM, CryptoKit, ImageIO, XCTest.
+**Tech Stack:** Swift 5.9, AppKit, SwiftPM, CryptoKit, ImageIO, swift-testing.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-blot-design.md`
 
@@ -20,7 +20,7 @@
 - Every save writes `content.tmp`, syncs it, then renames it over `content`.
 - Notes live in `~/Library/Application Support/Blot/Notes` unless Preferences overrides it.
 - Bundle target under 3 MB; cold launch under 150 ms.
-- Test framework is XCTest; tests run with `swift test`.
+- Test framework is swift-testing (`import Testing`, `@Test`, `#expect`); tests run with `./test.sh`, never bare `swift test` (XCTest is not installed with Command Line Tools).
 - Commit after every task.
 
 ---
@@ -34,7 +34,9 @@
 - Create: `Sources/blot/main.swift`
 - Create: `Resources/Info.plist`
 - Create: `build.sh`
+- Create: `test.sh`
 - Create: `Tests/NoteCoreTests/SmokeTests.swift`
+- Create: `Tests/BlotKitTests/SmokeTests.swift`
 - Create: `.gitignore`
 
 **Interfaces:**
@@ -71,28 +73,44 @@ let package = Package(
 - [ ] **Step 3: Write the smoke test**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class SmokeTests: XCTestCase {
-    func testVersionIsExposed() {
-        XCTAssertEqual(noteCoreVersion, "0.1.0")
+final class SmokeTests {
+    @Test func VersionIsExposed() {
+        #expect(noteCoreVersion == "0.1.0")
     }
 }
 ```
 
-- [ ] **Step 4: Run the test to verify it fails**
+- [ ] **Step 4: Add a placeholder test for the second test target**
 
-Run: `swift test --filter SmokeTests`
+SwiftPM errors when a declared test target has no sources, so
+`Tests/BlotKitTests/SmokeTests.swift` must exist from the start:
+
+```swift
+import Testing
+@testable import BlotKit
+
+final class BlotKitSmokeTests {
+    @Test func EditorFontSizeIsThirteen() {
+        #expect(Theme.editorFontSize == 13)
+    }
+}
+```
+
+- [ ] **Step 5: Run the test to verify it fails**
+
+Run: `./test.sh --filter SmokeTests`
 Expected: FAIL — `cannot find 'noteCoreVersion' in scope`.
 
-- [ ] **Step 5: Write `Sources/NoteCore/NoteCore.swift`**
+- [ ] **Step 6: Write `Sources/NoteCore/NoteCore.swift`**
 
 ```swift
 public let noteCoreVersion = "0.1.0"
 ```
 
-- [ ] **Step 6: Write `Sources/BlotKit/Theme.swift`**
+- [ ] **Step 7: Write `Sources/BlotKit/Theme.swift`**
 
 ```swift
 import AppKit
@@ -114,7 +132,7 @@ public enum Theme {
 }
 ```
 
-- [ ] **Step 7: Write `Sources/blot/main.swift`**
+- [ ] **Step 8: Write `Sources/blot/main.swift`**
 
 ```swift
 import AppKit
@@ -127,7 +145,7 @@ app.setActivationPolicy(.regular)
 app.run()
 ```
 
-- [ ] **Step 8: Write a minimal `AppDelegate` in `BlotKit` so step 9 compiles**
+- [ ] **Step 9: Write a minimal `AppDelegate` in `BlotKit` so the build in step 10 compiles**
 
 Create `Sources/BlotKit/AppDelegate.swift`:
 
@@ -161,12 +179,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 ```
 
-- [ ] **Step 9: Build and run the app**
+- [ ] **Step 10: Build and run the app**
 
 Run: `swift build -c release`
 Expected: `Build complete!`
 
-- [ ] **Step 10: Write `Resources/Info.plist`**
+- [ ] **Step 11: Write `Resources/Info.plist`**
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -234,7 +252,7 @@ Expected: `Build complete!`
 </plist>
 ```
 
-- [ ] **Step 11: Write `build.sh`**
+- [ ] **Step 12: Write `build.sh`**
 
 ```sh
 #!/bin/sh
@@ -257,12 +275,12 @@ codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 echo "Built $APP"
 ```
 
-- [ ] **Step 12: Make it executable and build the bundle**
+- [ ] **Step 13: Make it executable and build the bundle**
 
 Run: `chmod +x build.sh && ./build.sh && open Blot.app`
 Expected: an empty 900×600 window titled "Blot" appears.
 
-- [ ] **Step 13: Commit**
+- [ ] **Step 14: Commit**
 
 ```bash
 git add -A
@@ -288,15 +306,15 @@ git commit -m "chore: project skeleton with runnable empty window"
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class NoteTests: XCTestCase {
+final class NoteTests {
     func testRoundTripPreservesTextExactly() throws {
         let text = "xin chào 👋\n\ttabbed line\n  spaces\n"
         let note = Note(blocks: [.text(text)])
         let decoded = try Note.decoded(from: note.encoded())
-        XCTAssertEqual(decoded, note)
+        #expect(decoded == note)
     }
 
     func testRoundTripWithImagesBetweenText() throws {
@@ -307,64 +325,64 @@ final class NoteTests: XCTestCase {
             .text("after\n"),
         ])
         let decoded = try Note.decoded(from: note.encoded())
-        XCTAssertEqual(decoded, note)
+        #expect(decoded == note)
     }
 
     func testEncodedShapeIsReadableJSON() throws {
         let note = Note(blocks: [.text("hi"), .image(hash: "h", width: 200)])
         let json = try JSONSerialization.jsonObject(with: note.encoded()) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 1)
+        #expect(json?["version"] as? Int == 1)
         let blocks = json?["blocks"] as? [[String: Any]]
-        XCTAssertEqual(blocks?.count, 2)
-        XCTAssertEqual(blocks?[0]["type"] as? String, "text")
-        XCTAssertEqual(blocks?[0]["text"] as? String, "hi")
-        XCTAssertEqual(blocks?[1]["type"] as? String, "image")
-        XCTAssertEqual(blocks?[1]["hash"] as? String, "h")
-        XCTAssertEqual(blocks?[1]["width"] as? Double, 200)
+        #expect(blocks?.count == 2)
+        #expect(blocks?[0]["type"] as? String == "text")
+        #expect(blocks?[0]["text"] as? String == "hi")
+        #expect(blocks?[1]["type"] as? String == "image")
+        #expect(blocks?[1]["hash"] as? String == "h")
+        #expect(blocks?[1]["width"] as? Double == 200)
     }
 
     func testNilWidthOmitsKeyOrWritesNull() throws {
         let note = Note(blocks: [.image(hash: "h", width: nil)])
         let decoded = try Note.decoded(from: note.encoded())
-        XCTAssertEqual(decoded, note)
+        #expect(decoded == note)
     }
 
-    func testTextLengthCountsOnlyText() {
+    @Test func TextLengthCountsOnlyText() {
         let note = Note(blocks: [.text("12345"), .image(hash: "a", width: nil), .text("67")])
-        XCTAssertEqual(note.textLength, 7)
+        #expect(note.textLength == 7)
     }
 
-    func testImageHashesListsEveryImageInOrder() {
+    @Test func ImageHashesListsEveryImageInOrder() {
         let note = Note(blocks: [.text("x"), .image(hash: "a", width: nil), .image(hash: "b", width: nil)])
-        XCTAssertEqual(note.imageHashes, ["a", "b"])
+        #expect(note.imageHashes == ["a", "b"])
     }
 
-    func testNewerVersionIsRejected() {
+    @Test func NewerVersionIsRejected() {
         let data = #"{"version":2,"blocks":[{"type":"text","text":"future"}]}"#.data(using: .utf8)!
-        XCTAssertThrowsError(try Note.decoded(from: data)) { error in
-            XCTAssertEqual(error as? NoteDecodeError, .newerVersion(2))
+        #expect(throws: NoteDecodeError.newerVersion(2)) {
+            try Note.decoded(from: data)
         }
     }
 
-    func testMalformedJSONIsRejected() {
+    @Test func MalformedJSONIsRejected() {
         let data = Data("not json".utf8)
-        XCTAssertThrowsError(try Note.decoded(from: data)) { error in
-            guard case .malformed = error as? NoteDecodeError else {
-                return XCTFail("expected malformed, got \(error)")
-            }
+        #expect(throws: NoteDecodeError.self) {
+            try Note.decoded(from: data)
         }
     }
 
-    func testUnknownBlockTypeIsRejected() {
+    @Test func UnknownBlockTypeIsRejected() {
         let data = #"{"version":1,"blocks":[{"type":"video","src":"x"}]}"#.data(using: .utf8)!
-        XCTAssertThrowsError(try Note.decoded(from: data))
+        #expect(throws: NoteDecodeError.self) {
+            try Note.decoded(from: data)
+        }
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter NoteTests`
+Run: `./test.sh --filter NoteTests`
 Expected: FAIL — `cannot find 'Note' in scope`.
 
 - [ ] **Step 3: Write `Sources/NoteCore/Note.swift`**
@@ -492,7 +510,7 @@ public extension Note {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter NoteTests`
+Run: `./test.sh --filter NoteTests`
 Expected: PASS, 8 tests.
 
 - [ ] **Step 5: Commit**
@@ -520,32 +538,32 @@ git commit -m "feat(NoteCore): note model and JSON codec"
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class AssetsTests: XCTestCase {
-    func testHashIsStableSHA256Hex() {
+final class AssetsTests {
+    @Test func HashIsStableSHA256Hex() {
         let hash = Assets.hash(of: Data("blot".utf8))
-        XCTAssertEqual(hash.count, 64)
-        XCTAssertTrue(hash.allSatisfy { "0123456789abcdef".contains($0) })
-        XCTAssertEqual(Assets.hash(of: Data("blot".utf8)), hash)
+        #expect(hash.count == 64)
+        #expect(hash.allSatisfy { "0123456789abcdef".contains($0) })
+        #expect(Assets.hash(of: Data("blot".utf8)) == hash)
     }
 
-    func testDifferentDataDifferentHash() {
-        XCTAssertNotEqual(Assets.hash(of: Data("a".utf8)), Assets.hash(of: Data("b".utf8)))
+    @Test func DifferentDataDifferentHash() {
+        #expect(Assets.hash(of: Data("a".utf8)) != Assets.hash(of: Data("b".utf8)))
     }
 
-    func testFileNameAppendsPNG() {
-        XCTAssertEqual(Assets.fileName(for: "abc"), "abc.png")
+    @Test func FileNameAppendsPNG() {
+        #expect(Assets.fileName(for: "abc") == "abc.png")
     }
 
     func testDownscaleLeavesSmallPNGAlone() throws {
         let png = try TestImages.solid(width: 100, height: 50)
         switch try ImageDownscale.fit(png, maxDimension: 4000) {
         case .unchanged(let data):
-            XCTAssertEqual(data, png)
+            #expect(data == png)
         case .scaled:
-            XCTFail("small image should not be scaled")
+            Issue.record("small image should not be scaled")
         }
     }
 
@@ -553,11 +571,11 @@ final class AssetsTests: XCTestCase {
         let png = try TestImages.solid(width: 5000, height: 2500)
         switch try ImageDownscale.fit(png, maxDimension: 4000) {
         case .unchanged:
-            XCTFail("large image should be scaled")
+            Issue.record("large image should be scaled")
         case .scaled(let data, let width, let height):
-            XCTAssertEqual(width, 4000)
-            XCTAssertEqual(height, 2000)
-            XCTAssertFalse(data.isEmpty)
+            #expect(width == 4000)
+            #expect(height == 2000)
+            #expect(!(data.isEmpty))
         }
     }
 }
@@ -583,7 +601,7 @@ enum TestImages {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter AssetsTests`
+Run: `./test.sh --filter AssetsTests`
 Expected: FAIL — `cannot find 'Assets' in scope`.
 
 - [ ] **Step 3: Write `Sources/NoteCore/Assets.swift`**
@@ -665,7 +683,7 @@ public enum ImageDownscale {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter AssetsTests`
+Run: `./test.sh --filter AssetsTests`
 Expected: PASS, 5 tests.
 
 - [ ] **Step 5: Commit**
@@ -699,19 +717,19 @@ git commit -m "feat(NoteCore): asset hashing and image downscaling"
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class NotePackageTests: XCTestCase {
+final class NotePackageTests {
     private var root: URL!
 
-    override func setUpWithError() throws {
+    init() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("blot-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    deinit {
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -721,30 +739,30 @@ final class NotePackageTests: XCTestCase {
 
     func testCreateMakesPackageDirectory() throws {
         let package = try makePackage()
-        XCTAssertTrue(FileManager.default.fileExists(atPath: package.url.path))
-        XCTAssertEqual(package.name, "Test")
-        XCTAssertEqual(package.url.pathExtension, "note")
+        #expect(FileManager.default.fileExists(atPath: package.url.path))
+        #expect(package.name == "Test")
+        #expect(package.url.pathExtension == "note")
     }
 
     func testLoadOfEmptyPackageReturnsEmptyNote() throws {
         let package = try makePackage()
         let loaded = try package.load()
-        XCTAssertEqual(loaded.note.blocks, [])
-        XCTAssertNil(loaded.readOnly)
+        #expect(loaded.note.blocks == [])
+        #expect(loaded.readOnly == nil)
     }
 
     func testSaveThenLoadRoundTrips() throws {
         let package = try makePackage()
         let note = Note(blocks: [.text("hello\n"), .image(hash: "x", width: 300)])
         try package.save(note)
-        XCTAssertEqual(try package.load().note, note)
+        #expect(try package.load().note == note)
     }
 
     func testSaveWritesNoTemporaryFile() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text("a")]))
         let names = try FileManager.default.contentsOfDirectory(atPath: package.url.path)
-        XCTAssertEqual(names.sorted(), ["assets", "content"])
+        #expect(names.sorted() == ["assets", "content"])
     }
 
     func testSaveIsAtomicWhenDirectoryIsReadOnly() throws {
@@ -757,8 +775,10 @@ final class NotePackageTests: XCTestCase {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: package.url.path)
         }
 
-        XCTAssertThrowsError(try package.save(Note(blocks: [.text("replacement")])))
-        XCTAssertEqual(try Data(contentsOf: package.contentURL), before)
+        #expect(throws: (any Error).self) {
+            try package.save(Note(blocks: [.text("replacement")]))
+        }
+        #expect(try Data(contentsOf: package.contentURL) == before)
     }
 
     func testShrinkGuardWritesBackup() throws {
@@ -766,23 +786,23 @@ final class NotePackageTests: XCTestCase {
         let long = String(repeating: "a", count: 2000)
         try package.save(Note(blocks: [.text(long)]))
         try package.save(Note(blocks: [.text("tiny")]))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: package.backupURL.path))
+        #expect(FileManager.default.fileExists(atPath: package.backupURL.path))
         let backup = try Note.decoded(from: Data(contentsOf: package.backupURL))
-        XCTAssertEqual(backup.blocks, [.text(long)])
+        #expect(backup.blocks == [.text(long)])
     }
 
     func testShrinkGuardIgnoresSmallReductions() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text(String(repeating: "a", count: 1000))]))
         try package.save(Note(blocks: [.text(String(repeating: "a", count: 900))]))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: package.backupURL.path))
+        #expect(!(FileManager.default.fileExists(atPath: package.backupURL.path)))
     }
 
     func testShrinkGuardIgnoresShrinkBelowCharacterThreshold() throws {
         let package = try makePackage()
         try package.save(Note(blocks: [.text(String(repeating: "a", count: 400))]))
         try package.save(Note(blocks: [.text("")]))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: package.backupURL.path))
+        #expect(!(FileManager.default.fileExists(atPath: package.backupURL.path)))
     }
 
     func testWriteAssetIsContentAddressedAndIdempotent() throws {
@@ -790,10 +810,10 @@ final class NotePackageTests: XCTestCase {
         let data = Data("png-bytes".utf8)
         let first = try package.writeAsset(data)
         let second = try package.writeAsset(data)
-        XCTAssertEqual(first, second)
-        XCTAssertEqual(try package.assetData(hash: first), data)
+        #expect(first == second)
+        #expect(try package.assetData(hash: first) == data)
         let listing = try FileManager.default.contentsOfDirectory(atPath: package.assetsURL.path)
-        XCTAssertEqual(listing, ["\(first).png"])
+        #expect(listing == ["\(first).png"])
     }
 
     func testSaveGarbageCollectsUnreferencedAssets() throws {
@@ -801,8 +821,8 @@ final class NotePackageTests: XCTestCase {
         let kept = try package.writeAsset(Data("kept".utf8))
         let orphan = try package.writeAsset(Data("orphan".utf8))
         try package.save(Note(blocks: [.text("x"), .image(hash: kept, width: nil)]))
-        XCTAssertTrue(package.assetExists(hash: kept))
-        XCTAssertFalse(package.assetExists(hash: orphan))
+        #expect(package.assetExists(hash: kept))
+        #expect(!(package.assetExists(hash: orphan)))
     }
 
     func testGCIsSkippedWhenSaveFails() throws {
@@ -815,8 +835,10 @@ final class NotePackageTests: XCTestCase {
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: package.url.path)
         }
-        XCTAssertThrowsError(try package.save(Note(blocks: [.text("no images now")])))
-        XCTAssertTrue(package.assetExists(hash: orphan))
+        #expect(throws: (any Error).self) {
+            try package.save(Note(blocks: [.text("no images now")]))
+        }
+        #expect(package.assetExists(hash: orphan))
     }
 
     func testCorruptContentFallsBackToBackup() throws {
@@ -828,16 +850,16 @@ final class NotePackageTests: XCTestCase {
         try Data("{ broken".utf8).write(to: package.contentURL)
 
         let loaded = try package.load()
-        XCTAssertEqual(loaded.note.blocks, [.text("good")])
-        XCTAssertNotNil(loaded.banner)
+        #expect(loaded.note.blocks == [.text("good")])
+        #expect(loaded.banner != nil)
     }
 
     func testCorruptContentWithoutBackupOpensEmptyReadOnly() throws {
         let package = try makePackage()
         try Data("{ broken".utf8).write(to: package.contentURL)
         let loaded = try package.load()
-        XCTAssertEqual(loaded.readOnly, .corrupt)
-        XCTAssertEqual(loaded.note.blocks, [])
+        #expect(loaded.readOnly == .corrupt)
+        #expect(loaded.note.blocks == [])
     }
 
     func testNewerVersionOpensReadOnly() throws {
@@ -846,14 +868,14 @@ final class NotePackageTests: XCTestCase {
             .data(using: .utf8)!
             .write(to: package.contentURL)
         let loaded = try package.load()
-        XCTAssertEqual(loaded.readOnly, .newerVersion(2))
+        #expect(loaded.readOnly == .newerVersion(2))
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter NotePackageTests`
+Run: `./test.sh --filter NotePackageTests`
 Expected: FAIL — `cannot find 'NotePackage' in scope`.
 
 - [ ] **Step 3: Write `Sources/NoteCore/NotePackage.swift`**
@@ -1050,7 +1072,7 @@ private extension Data {
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `swift test --filter NotePackageTests`
+Run: `./test.sh --filter NotePackageTests`
 Expected: PASS, 14 tests.
 
 - [ ] **Step 6: Commit**
@@ -1076,74 +1098,74 @@ git commit -m "feat(NoteCore): package load, atomic save, shrink guard, asset GC
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class WordIndexTests: XCTestCase {
-    func testSuggestsWordsPresentInDocument() {
+final class WordIndexTests {
+    @Test func SuggestsWordsPresentInDocument() {
         var index = WordIndex()
         index.rebuild(from: "the mango is sweet. mango mango.\nbanana")
-        XCTAssertEqual(index.suggestions(for: "man", limit: 8), ["mango"])
+        #expect(index.suggestions(for: "man", limit: 8) == ["mango"])
     }
 
-    func testIgnoresWordsShorterThanTwoCharacters() {
+    @Test func IgnoresWordsShorterThanTwoCharacters() {
         var index = WordIndex()
         index.rebuild(from: "a b c ab")
-        XCTAssertEqual(index.suggestions(for: "a", limit: 8), ["ab"])
+        #expect(index.suggestions(for: "a", limit: 8) == ["ab"])
     }
 
-    func testRanksByFrequencyThenAlphabetically() {
+    @Test func RanksByFrequencyThenAlphabetically() {
         var index = WordIndex()
         index.rebuild(from: "apple apricot apple banana")
-        XCTAssertEqual(index.suggestions(for: "ap", limit: 8), ["apple", "apricot"])
-        XCTAssertEqual(index.suggestions(for: "ban", limit: 8), ["banana"])
+        #expect(index.suggestions(for: "ap", limit: 8) == ["apple", "apricot"])
+        #expect(index.suggestions(for: "ban", limit: 8) == ["banana"])
     }
 
-    func testSuggestionIsCaseInsensitiveButPreservesMostCommonCasing() {
+    @Test func SuggestionIsCaseInsensitiveButPreservesMostCommonCasing() {
         var index = WordIndex()
         index.rebuild(from: "Mango mango Mango MANGO")
-        XCTAssertEqual(index.suggestions(for: "man", limit: 8), ["Mango"])
+        #expect(index.suggestions(for: "man", limit: 8) == ["Mango"])
     }
 
-    func testPrefixMustMatchFromTheStart() {
+    @Test func PrefixMustMatchFromTheStart() {
         var index = WordIndex()
         index.rebuild(from: "mango tango")
-        XCTAssertEqual(index.suggestions(for: "ango", limit: 8), [])
+        #expect(index.suggestions(for: "ango", limit: 8) == [])
     }
 
-    func testLimitIsRespected() {
+    @Test func LimitIsRespected() {
         var index = WordIndex()
         index.rebuild(from: "aa ab ac ad ae af ag ah")
-        XCTAssertEqual(index.suggestions(for: "a", limit: 3).count, 3)
+        #expect(index.suggestions(for: "a", limit: 3).count == 3)
     }
 
-    func testVietnameseAndEmojiAreTreatedSensibly() {
+    @Test func VietnameseAndEmojiAreTreatedSensibly() {
         var index = WordIndex()
         index.rebuild(from: "Tiếng Việt rất đẹp 👋 ngon quá")
-        XCTAssertEqual(index.suggestions(for: "tiế", limit: 8), ["Tiếng"])
-        XCTAssertEqual(index.suggestions(for: "việ", limit: 8), ["Việt"])
+        #expect(index.suggestions(for: "tiế", limit: 8) == ["Tiếng"])
+        #expect(index.suggestions(for: "việ", limit: 8) == ["Việt"])
     }
 
-    func testRebuildReplacesPreviousContent() {
+    @Test func RebuildReplacesPreviousContent() {
         var index = WordIndex()
         index.rebuild(from: "alpha")
         index.rebuild(from: "beta")
-        XCTAssertEqual(index.suggestions(for: "al", limit: 8), [])
-        XCTAssertEqual(index.suggestions(for: "be", limit: 8), ["beta"])
+        #expect(index.suggestions(for: "al", limit: 8) == [])
+        #expect(index.suggestions(for: "be", limit: 8) == ["beta"])
     }
 
-    func testUnderscoreAndDigitsCountAsWordCharacters() {
+    @Test func UnderscoreAndDigitsCountAsWordCharacters() {
         var index = WordIndex()
         index.rebuild(from: "note_id v2 42abc")
-        XCTAssertEqual(index.suggestions(for: "note_", limit: 8), ["note_id"])
-        XCTAssertEqual(index.suggestions(for: "42", limit: 8), ["42abc"])
+        #expect(index.suggestions(for: "note_", limit: 8) == ["note_id"])
+        #expect(index.suggestions(for: "42", limit: 8) == ["42abc"])
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter WordIndexTests`
+Run: `./test.sh --filter WordIndexTests`
 Expected: FAIL — `cannot find 'WordIndex' in scope`.
 
 - [ ] **Step 3: Write `Sources/NoteCore/WordIndex.swift`**
@@ -1225,7 +1247,7 @@ public struct WordIndex: Sendable {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter WordIndexTests`
+Run: `./test.sh --filter WordIndexTests`
 Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
@@ -1252,72 +1274,72 @@ git commit -m "feat(NoteCore): word index and prefix suggestions"
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
-final class IndentingTests: XCTestCase {
-    func testIndentSingleLineAtCaret() {
+final class IndentingTests {
+    @Test func IndentSingleLineAtCaret() {
         let result = Indenting.indent("hello", selection: NSRange(location: 2, length: 0))
-        XCTAssertEqual(result.text, "\thello")
-        XCTAssertEqual(result.selection, NSRange(location: 3, length: 0))
+        #expect(result.text == "\thello")
+        #expect(result.selection == NSRange(location: 3, length: 0))
     }
 
-    func testIndentMultipleSelectedLines() {
+    @Test func IndentMultipleSelectedLines() {
         let text = "one\ntwo\nthree"
         let result = Indenting.indent(text, selection: NSRange(location: 1, length: 7))
-        XCTAssertEqual(result.text, "\tone\n\ttwo\nthree")
+        #expect(result.text == "\tone\n\ttwo\nthree")
         // Original range [1, 8) maps to [2, 10) after two tabs are inserted.
-        XCTAssertEqual(result.selection, NSRange(location: 2, length: 8))
+        #expect(result.selection == NSRange(location: 2, length: 8))
     }
 
-    func testIndentDoesNotAffectLineAfterSelectionEndsAtLineStart() {
+    @Test func IndentDoesNotAffectLineAfterSelectionEndsAtLineStart() {
         let text = "one\ntwo"
         let result = Indenting.indent(text, selection: NSRange(location: 0, length: 4))
-        XCTAssertEqual(result.text, "\tone\ntwo")
+        #expect(result.text == "\tone\ntwo")
     }
 
-    func testOutdentRemovesLeadingTab() {
+    @Test func OutdentRemovesLeadingTab() {
         let result = Indenting.outdent("\thello", selection: NSRange(location: 2, length: 0))
-        XCTAssertEqual(result.text, "hello")
-        XCTAssertEqual(result.selection, NSRange(location: 1, length: 0))
+        #expect(result.text == "hello")
+        #expect(result.selection == NSRange(location: 1, length: 0))
     }
 
-    func testOutdentRemovesUpToFourLeadingSpaces() {
+    @Test func OutdentRemovesUpToFourLeadingSpaces() {
         let result = Indenting.outdent("    hello", selection: NSRange(location: 6, length: 0))
-        XCTAssertEqual(result.text, "hello")
-        XCTAssertEqual(result.selection, NSRange(location: 2, length: 0))
+        #expect(result.text == "hello")
+        #expect(result.selection == NSRange(location: 2, length: 0))
     }
 
-    func testOutdentOnUnindentedLineIsNoOp() {
+    @Test func OutdentOnUnindentedLineIsNoOp() {
         let input = "hello"
         let result = Indenting.outdent(input, selection: NSRange(location: 2, length: 0))
-        XCTAssertEqual(result.text, input)
-        XCTAssertEqual(result.selection, NSRange(location: 2, length: 0))
+        #expect(result.text == input)
+        #expect(result.selection == NSRange(location: 2, length: 0))
     }
 
-    func testOutdentMultipleLines() {
+    @Test func OutdentMultipleLines() {
         let text = "\ta\n\tb\nc"
         let result = Indenting.outdent(text, selection: NSRange(location: 0, length: 6))
-        XCTAssertEqual(result.text, "a\nb\nc")
+        #expect(result.text == "a\nb\nc")
     }
 
-    func testIndentEmptyText() {
+    @Test func IndentEmptyText() {
         let result = Indenting.indent("", selection: NSRange(location: 0, length: 0))
-        XCTAssertEqual(result.text, "\t")
-        XCTAssertEqual(result.selection, NSRange(location: 1, length: 0))
+        #expect(result.text == "\t")
+        #expect(result.selection == NSRange(location: 1, length: 0))
     }
 
-    func testOutdentKeepsNonSpaceIndentationIntact() {
+    @Test func OutdentKeepsNonSpaceIndentationIntact() {
         // A line starting with a tab followed by spaces loses only the tab.
         let result = Indenting.outdent("\t  x", selection: NSRange(location: 3, length: 0))
-        XCTAssertEqual(result.text, "  x")
+        #expect(result.text == "  x")
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter IndentingTests`
+Run: `./test.sh --filter IndentingTests`
 Expected: FAIL — `cannot find 'Indenting' in scope`.
 
 - [ ] **Step 3: Write `Sources/NoteCore/Indenting.swift`**
@@ -1439,8 +1461,8 @@ enum LineRange {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter IndentingTests`
-Expected: PASS, 9 tests. If `testIndentMultipleSelectedLines` fails on the selection length, adjust the expected value to match the computed one — the rule is that every inserted tab before the selection start shifts the start, and every inserted tab shifts the end.
+Run: `./test.sh --filter IndentingTests`
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -1467,7 +1489,7 @@ git commit -m "feat(NoteCore): indent and outdent transforms"
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import NoteCore
 
 private struct FakeTrash: TrashMoving {
@@ -1483,16 +1505,16 @@ private struct FailingTrash: TrashMoving {
     func moveToTrash(_ url: URL) throws -> URL { throw Failure() }
 }
 
-final class DeletionTests: XCTestCase {
+final class DeletionTests {
     private var root: URL!
 
-    override func setUpWithError() throws {
+    init() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("blot-delete-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    deinit {
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -1507,33 +1529,35 @@ final class DeletionTests: XCTestCase {
         )
 
         let result = try Deletion.delete(contentsOf: package.url, using: FakeTrash(destination: trash))
-        XCTAssertEqual(result, trash)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: package.url.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: trash.path))
+        #expect(result == trash)
+        #expect(!(FileManager.default.fileExists(atPath: package.url.path)))
+        #expect(FileManager.default.fileExists(atPath: trash.path))
     }
 
     func testFailedDeleteLeavesPackageInPlace() throws {
         let package = try NotePackage.create(at: root.appendingPathComponent("Note.note"))
         try package.save(Note(blocks: [.text("hello")]))
 
-        XCTAssertThrowsError(try Deletion.delete(contentsOf: package.url, using: FailingTrash()))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: package.url.path))
-        XCTAssertEqual(try package.load().note.blocks, [.text("hello")])
+        #expect(throws: FailingTrash.Failure.self) {
+            try Deletion.delete(contentsOf: package.url, using: FailingTrash())
+        }
+        #expect(FileManager.default.fileExists(atPath: package.url.path))
+        #expect(try package.load().note.blocks == [.text("hello")])
     }
 
     func testSystemTrashReportsResultingURL() throws {
         let file = root.appendingPathComponent("throwaway-\(UUID().uuidString).txt")
         try Data("x".utf8).write(to: file)
         let moved = try SystemTrash().moveToTrash(file)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        XCTAssertTrue(moved.path.contains(".Trash"))
+        #expect(!(FileManager.default.fileExists(atPath: file.path)))
+        #expect(moved.path.contains(".Trash"))
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter DeletionTests`
+Run: `./test.sh --filter DeletionTests`
 Expected: FAIL — `cannot find 'Deletion' in scope`.
 
 - [ ] **Step 3: Write `Sources/NoteCore/Deletion.swift`**
@@ -1567,7 +1591,7 @@ public enum Deletion {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter DeletionTests`
+Run: `./test.sh --filter DeletionTests`
 Expected: PASS, 3 tests. `testSystemTrashReportsResultingURL` puts one throwaway file in your Trash; that is the price of testing the real mover.
 
 - [ ] **Step 5: Commit**
@@ -1596,57 +1620,57 @@ git commit -m "feat(NoteCore): delete via system Trash with failure safety"
 
 ```swift
 import AppKit
-import XCTest
+import Testing
 import NoteCore
 @testable import BlotKit
 
-final class BlockConversionTests: XCTestCase {
+final class BlockConversionTests {
     private let attrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
     ]
 
-    func testTextOnlyRoundTrip() {
+    @Test func TextOnlyRoundTrip() {
         let note = Note(blocks: [.text("hello\n\tworld")])
         let string = BlockConversion.attributedString(from: note, attributes: attrs)
-        XCTAssertEqual(BlockConversion.note(from: string), note)
+        #expect(BlockConversion.note(from: string) == note)
     }
 
-    func testImageBecomesOneAttachmentCharacter() {
+    @Test func ImageBecomesOneAttachmentCharacter() {
         let note = Note(blocks: [.text("a"), .image(hash: "h1", width: nil), .text("b")])
         let string = BlockConversion.attributedString(from: note, attributes: attrs)
-        XCTAssertEqual(string.length, 3)
-        XCTAssertEqual((string.string as NSString).character(at: 1), attachmentCharacter)
+        #expect(string.length == 3)
+        #expect((string.string as NSString).character(at: 1) == attachmentCharacter)
     }
 
-    func testImageRoundTripPreservesHashAndWidth() {
+    @Test func ImageRoundTripPreservesHashAndWidth() {
         let note = Note(blocks: [.text("x"), .image(hash: "abc", width: 640)])
         let string = BlockConversion.attributedString(from: note, attributes: attrs)
-        XCTAssertEqual(BlockConversion.note(from: string), note)
+        #expect(BlockConversion.note(from: string) == note)
     }
 
-    func testConsecutiveImagesRoundTrip() {
+    @Test func ConsecutiveImagesRoundTrip() {
         let note = Note(blocks: [
             .image(hash: "a", width: nil),
             .image(hash: "b", width: 100),
         ])
         let string = BlockConversion.attributedString(from: note, attributes: attrs)
-        XCTAssertEqual(BlockConversion.note(from: string), note)
+        #expect(BlockConversion.note(from: string) == note)
     }
 
-    func testEmptyNoteRoundTripsAsNoBlocks() {
-        XCTAssertEqual(BlockConversion.note(from: NSAttributedString(string: "")), Note(blocks: []))
+    @Test func EmptyNoteRoundTripsAsNoBlocks() {
+        #expect(BlockConversion.note(from: NSAttributedString(string: "")) == Note(blocks: []))
     }
 
-    func testPlainAttachmentCharacterWithoutAttachmentIsTreatedAsText() {
+    @Test func PlainAttachmentCharacterWithoutAttachmentIsTreatedAsText() {
         let plain = NSAttributedString(string: "a\u{FFFC}b", attributes: attrs)
-        XCTAssertEqual(BlockConversion.note(from: plain), Note(blocks: [.text("a\u{FFFC}b")]))
+        #expect(BlockConversion.note(from: plain) == Note(blocks: [.text("a\u{FFFC}b")]))
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter BlockConversionTests`
+Run: `./test.sh --filter BlockConversionTests`
 Expected: FAIL — `cannot find 'BlockConversion' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/BlockConversion.swift`**
@@ -1727,7 +1751,7 @@ public enum BlockConversion {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter BlockConversionTests`
+Run: `./test.sh --filter BlockConversionTests`
 Expected: PASS, 6 tests.
 
 - [ ] **Step 5: Commit**
@@ -1758,7 +1782,7 @@ git commit -m "feat(BlotKit): note blocks to attributed string conversion"
 ```swift
 import AppKit
 import NoteCore
-import XCTest
+import Testing
 @testable import BlotKit
 
 private final class FakeEditorDelegate: EditorTextViewDelegate {
@@ -1777,7 +1801,7 @@ private final class FakeEditorDelegate: EditorTextViewDelegate {
     func editor(_ editor: EditorTextView, requestZoom hash: String) { zoomRequest = hash }
 }
 
-final class EditorTextViewTests: XCTestCase {
+final class EditorTextViewTests {
     private func makeEditor() -> EditorTextView {
         let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         editor.textContainer?.containerSize = NSSize(width: 584, height: 4000)
@@ -1801,7 +1825,7 @@ final class EditorTextViewTests: XCTestCase {
         return rep.representation(using: .png, properties: [:])!
     }
 
-    func testPasteInsertsPlainTextAndDropsRichFormatting() {
+    @Test func PasteInsertsPlainTextAndDropsRichFormatting() {
         let editor = makeEditor()
         let pasteboard = scratchPasteboard()
         let rich = NSAttributedString(
@@ -1819,12 +1843,12 @@ final class EditorTextViewTests: XCTestCase {
 
         editor.paste(nil)
 
-        XCTAssertEqual(editor.string, "bold")
+        #expect(editor.string == "bold")
         let font = editor.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-        XCTAssertEqual(font?.pointSize, Theme.editorFontSize)
+        #expect(font?.pointSize == Theme.editorFontSize)
     }
 
-    func testPasteOfImageStoresAssetAndInsertsAttachment() {
+    @Test func PasteOfImageStoresAssetAndInsertsAttachment() {
         let editor = makeEditor()
         let fake = FakeEditorDelegate()
         editor.editorDelegate = fake
@@ -1836,12 +1860,12 @@ final class EditorTextViewTests: XCTestCase {
 
         editor.paste(nil)
 
-        XCTAssertEqual(fake.storedImage, data)
-        XCTAssertEqual(editor.string, "\u{FFFC}\n")
-        XCTAssertEqual(editor.noteContents().imageHashes, ["hash1"])
+        #expect(fake.storedImage == data)
+        #expect(editor.string == "\u{FFFC}\n")
+        #expect(editor.noteContents().imageHashes == ["hash1"])
     }
 
-    func testImagePasteAddsLeadingBreakWhenCaretFollowsText() {
+    @Test func ImagePasteAddsLeadingBreakWhenCaretFollowsText() {
         let editor = makeEditor()
         let fake = FakeEditorDelegate()
         editor.editorDelegate = fake
@@ -1854,11 +1878,11 @@ final class EditorTextViewTests: XCTestCase {
 
         editor.paste(nil)
 
-        XCTAssertEqual(editor.string, "abc\n\u{FFFC}\n")
-        XCTAssertEqual(editor.noteContents().blocks.count, 2)
+        #expect(editor.string == "abc\n\u{FFFC}\n")
+        #expect(editor.noteContents().blocks.count == 2)
     }
 
-    func testStoreImageFailureInsertsNothing() {
+    @Test func StoreImageFailureInsertsNothing() {
         let editor = makeEditor()
         let fake = FakeEditorDelegate()
         fake.hashToReturn = nil
@@ -1870,58 +1894,58 @@ final class EditorTextViewTests: XCTestCase {
 
         editor.paste(nil)
 
-        XCTAssertEqual(editor.string, "")
+        #expect(editor.string == "")
     }
 
-    func testTabInsertsLiteralTab() {
+    @Test func TabInsertsLiteralTab() {
         let editor = makeEditor()
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         editor.insertTab(nil)
-        XCTAssertEqual(editor.string, "\t")
+        #expect(editor.string == "\t")
     }
 
-    func testBacktabOutdentsCurrentLine() {
+    @Test func BacktabOutdentsCurrentLine() {
         let editor = makeEditor()
         editor.string = "\tx"
         editor.setSelectedRange(NSRange(location: 2, length: 0))
         editor.insertBacktab(nil)
-        XCTAssertEqual(editor.string, "x")
-        XCTAssertEqual(editor.selectedRange(), NSRange(location: 1, length: 0))
+        #expect(editor.string == "x")
+        #expect(editor.selectedRange() == NSRange(location: 1, length: 0))
     }
 
-    func testIndentAndOutdentSelectionActions() {
+    @Test func IndentAndOutdentSelectionActions() {
         let editor = makeEditor()
         editor.string = "a\nb"
         editor.setSelectedRange(NSRange(location: 0, length: 3))
         editor.indentSelection(nil)
-        XCTAssertEqual(editor.string, "\ta\n\tb")
+        #expect(editor.string == "\ta\n\tb")
         editor.outdentSelection(nil)
-        XCTAssertEqual(editor.string, "a\nb")
+        #expect(editor.string == "a\nb")
     }
 
-    func testDelegateIsNotifiedOfTextChanges() {
+    @Test func DelegateIsNotifiedOfTextChanges() {
         let editor = makeEditor()
         let fake = FakeEditorDelegate()
         editor.editorDelegate = fake
         editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
-        XCTAssertGreaterThan(fake.changeCount, 0)
+        #expect(fake.changeCount > 0)
     }
 
-    func testReadOnlyDisablesPasteAndTyping() {
+    @Test func ReadOnlyDisablesPasteAndTyping() {
         let editor = makeEditor()
         editor.isReadOnly = true
         editor.pasteboard = scratchPasteboard()
         editor.pasteboard.setString("nope", forType: .string)
         editor.paste(nil)
-        XCTAssertEqual(editor.string, "")
-        XCTAssertFalse(editor.isEditable)
+        #expect(editor.string == "")
+        #expect(!(editor.isEditable))
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter EditorTextViewTests`
+Run: `./test.sh --filter EditorTextViewTests`
 Expected: FAIL — `cannot find 'EditorTextView' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/ImagePaste.swift`**
@@ -2170,7 +2194,7 @@ extension EditorTextView: ImageSizing {
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `swift test --filter EditorTextViewTests`
+Run: `./test.sh --filter EditorTextViewTests`
 Expected: PASS, 9 tests.
 
 - [ ] **Step 6: Commit**
@@ -2206,13 +2230,13 @@ git commit -m "feat(BlotKit): editor text view with plain paste, image paste, in
 ```swift
 import AppKit
 import NoteCore
-import XCTest
+import Testing
 @testable import BlotKit
 
-final class ImageCacheTests: XCTestCase {
+final class ImageCacheTests {
     private var root: URL!
 
-    override func setUpWithError() throws {
+    init() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("blot-cache-\(UUID().uuidString)")
         let package = try NotePackage.create(at: root.appendingPathComponent("N.note"))
@@ -2225,51 +2249,53 @@ final class ImageCacheTests: XCTestCase {
         try package.writeAsset(png)
     }
 
-    override func tearDownWithError() throws {
+    deinit {
         try? FileManager.default.removeItem(at: root)
     }
 
     func testThumbnailIsDownsampledButFullImageIsNot() throws {
         let packageURL = root.appendingPathComponent("N.note")
         let package = try NotePackage(url: packageURL)
-        let hash = try XCTUnwrap(
+        let assetName = try #require(
             FileManager.default.contentsOfDirectory(atPath: package.assetsURL.path).first
-        ).replacingOccurrences(of: ".png", with: "")
+        )
+        let hash = assetName.replacingOccurrences(of: ".png", with: "")
 
         let cache = ImageCache(packageURL: packageURL)
-        let thumbnail = try XCTUnwrap(cache.thumbnail(hash: hash))
-        XCTAssertLessThanOrEqual(max(thumbnail.size.width, thumbnail.size.height), 1600)
+        let thumbnail = try #require(cache.thumbnail(hash: hash))
+        #expect(max(thumbnail.size.width, thumbnail.size.height) <= 1600)
 
-        let full = try XCTUnwrap(cache.fullImage(hash: hash))
-        XCTAssertGreaterThan(max(full.size.width, full.size.height), 1600)
+        let full = try #require(cache.fullImage(hash: hash))
+        #expect(max(full.size.width, full.size.height) > 1600)
     }
 
-    func testMissingHashReturnsNil() {
+    @Test func MissingHashReturnsNil() {
         let cache = ImageCache(packageURL: root.appendingPathComponent("N.note"))
-        XCTAssertNil(cache.thumbnail(hash: "does-not-exist"))
-        XCTAssertNil(cache.fullImage(hash: "does-not-exist"))
+        #expect(cache.thumbnail(hash: "does-not-exist") == nil)
+        #expect(cache.fullImage(hash: "does-not-exist") == nil)
     }
 
     func testThumbnailIsCached() throws {
         let packageURL = root.appendingPathComponent("N.note")
         let package = try NotePackage(url: packageURL)
-        let hash = try XCTUnwrap(
+        let assetName = try #require(
             FileManager.default.contentsOfDirectory(atPath: package.assetsURL.path).first
-        ).replacingOccurrences(of: ".png", with: "")
+        )
+        let hash = assetName.replacingOccurrences(of: ".png", with: "")
 
         let cache = ImageCache(packageURL: packageURL)
         let first = cache.thumbnail(hash: hash)
         // Delete the file underneath: a cached thumbnail must still resolve.
         try FileManager.default.removeItem(at: package.assetURL(for: hash))
-        XCTAssertNotNil(first)
-        XCTAssertNotNil(cache.thumbnail(hash: hash))
+        #expect(first != nil)
+        #expect(cache.thumbnail(hash: hash) != nil)
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter ImageCacheTests`
+Run: `./test.sh --filter ImageCacheTests`
 Expected: FAIL — `cannot find 'ImageCache' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/ImageCache.swift`**
@@ -2578,7 +2604,7 @@ public final class ImageOverlayView: NSView {
 
 - [ ] **Step 8: Run the full test suite**
 
-Run: `swift test`
+Run: `./test.sh`
 Expected: PASS. All earlier tests still green.
 
 - [ ] **Step 9: Commit**
@@ -2608,10 +2634,10 @@ git commit -m "feat(BlotKit): image cells, thumbnail cache, overlay viewer, resi
 ```swift
 import AppKit
 import NoteCore
-import XCTest
+import Testing
 @testable import BlotKit
 
-final class CompletionControllerTests: XCTestCase {
+final class CompletionControllerTests {
     private func makeEditor(_ text: String) -> EditorTextView {
         let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         editor.textContainer?.containerSize = NSSize(width: 584, height: 4000)
@@ -2619,65 +2645,65 @@ final class CompletionControllerTests: XCTestCase {
         return editor
     }
 
-    func testSuggestsWordsFromDocument() {
+    @Test func SuggestsWordsFromDocument() {
         let editor = makeEditor("mango mango banana")
         let controller = CompletionController(textView: editor)
         controller.rebuildNow()
-        XCTAssertEqual(controller.suggestions(forPrefix: "man"), ["mango"])
+        #expect(controller.suggestions(forPrefix: "man") == ["mango"])
     }
 
-    func testRequiresTwoCharacters() {
+    @Test func RequiresTwoCharacters() {
         let editor = makeEditor("mango")
         let controller = CompletionController(textView: editor)
         controller.rebuildNow()
-        XCTAssertEqual(controller.suggestions(forPrefix: "m"), [])
+        #expect(controller.suggestions(forPrefix: "m") == [])
     }
 
-    func testExcludesTheWordBeingTyped() {
+    @Test func ExcludesTheWordBeingTyped() {
         let editor = makeEditor("mango")
         let controller = CompletionController(textView: editor)
         controller.rebuildNow()
-        XCTAssertEqual(controller.suggestions(forPrefix: "mango"), [])
+        #expect(controller.suggestions(forPrefix: "mango") == [])
     }
 
-    func testPartialWordRangeIsDetectedAtCaret() {
+    @Test func PartialWordRangeIsDetectedAtCaret() {
         let editor = makeEditor("the mang")
         editor.setSelectedRange(NSRange(location: 8, length: 0))
         let controller = CompletionController(textView: editor)
-        XCTAssertEqual(controller.currentPartialWord(), "mang")
+        #expect(controller.currentPartialWord() == "mang")
     }
 
-    func testPartialWordIsNilAtWhitespace() {
+    @Test func PartialWordIsNilAtWhitespace() {
         let editor = makeEditor("the ")
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         let controller = CompletionController(textView: editor)
-        XCTAssertNil(controller.currentPartialWord())
+        #expect(controller.currentPartialWord() == nil)
     }
 
-    func testAcceptInsertsCompletionAndMovesCaret() {
+    @Test func AcceptInsertsCompletionAndMovesCaret() {
         let editor = makeEditor("mango mango\nman")
         editor.setSelectedRange(NSRange(location: 15, length: 0))
         let controller = CompletionController(textView: editor)
         controller.rebuildNow()
         controller.accept(completion: "mango")
-        XCTAssertEqual(editor.string, "mango mango\nmango")
-        XCTAssertEqual(editor.selectedRange(), NSRange(location: 17, length: 0))
+        #expect(editor.string == "mango mango\nmango")
+        #expect(editor.selectedRange() == NSRange(location: 17, length: 0))
     }
 
-    func testMarkedTextSuppressesSuggestions() {
+    @Test func MarkedTextSuppressesSuggestions() {
         let editor = makeEditor("mango")
         editor.setSelectedRange(NSRange(location: 5, length: 0))
         let controller = CompletionController(textView: editor)
         controller.rebuildNow()
-        XCTAssertFalse(controller.shouldShowPanel(hasMarkedText: true))
-        XCTAssertTrue(controller.shouldShowPanel(hasMarkedText: false))
+        #expect(!(controller.shouldShowPanel(hasMarkedText: true)))
+        #expect(controller.shouldShowPanel(hasMarkedText: false))
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter CompletionControllerTests`
+Run: `./test.sh --filter CompletionControllerTests`
 Expected: FAIL — `cannot find 'CompletionController' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/CompletionController.swift`**
@@ -2928,7 +2954,7 @@ And in `didChangeText`, after notifying the delegate, call the same interceptor 
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `swift test --filter CompletionControllerTests`
+Run: `./test.sh --filter CompletionControllerTests`
 Expected: PASS, 7 tests.
 
 - [ ] **Step 6: Commit**
@@ -2954,68 +2980,65 @@ git commit -m "feat(BlotKit): IME-safe word completion panel"
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-import XCTest
+import Testing
 @testable import BlotKit
 
-final class AutosaveControllerTests: XCTestCase {
-    func testMarkDirtyWritesAfterDebounce() {
-        let saved = expectation(description: "saved")
+final class AutosaveControllerTests {
+    @MainActor
+    @Test func MarkDirtyWritesAfterDebounce() async {
         var count = 0
-        let controller = AutosaveController(debounce: 0.05, periodic: 100) {
-            count += 1
-            saved.fulfill()
-        }
+        let controller = AutosaveController(debounce: 0.05, periodic: 100) { count += 1 }
         controller.markDirty()
-        wait(for: [saved], timeout: 2)
-        XCTAssertEqual(count, 1)
-        XCTAssertFalse(controller.isDirty)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(count == 1)
+        #expect(controller.isDirty == false)
     }
 
-    func testRapidEditsProduceOneWrite() {
-        let saved = expectation(description: "saved")
+    @MainActor
+    @Test func RapidEditsProduceOneWrite() async {
         var count = 0
-        let controller = AutosaveController(debounce: 0.1, periodic: 100) {
-            count += 1
-            saved.fulfill()
-        }
+        let controller = AutosaveController(debounce: 0.1, periodic: 100) { count += 1 }
         for _ in 0..<10 {
             controller.markDirty()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+            try? await Task.sleep(for: .milliseconds(5))
         }
-        wait(for: [saved], timeout: 2)
-        XCTAssertEqual(count, 1)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(count == 1)
     }
 
-    func testFlushSavesImmediatelyAndClearsDirty() {
+    @MainActor
+    @Test func FlushSavesImmediatelyAndClearsDirty() {
         var count = 0
         let controller = AutosaveController(debounce: 100, periodic: 100) { count += 1 }
         controller.markDirty()
         controller.flush()
-        XCTAssertEqual(count, 1)
-        XCTAssertFalse(controller.isDirty)
+        #expect(count == 1)
+        #expect(controller.isDirty == false)
     }
 
-    func testFlushWithoutDirtyDoesNotWrite() {
+    @MainActor
+    @Test func FlushWithoutDirtyDoesNotWrite() {
         var count = 0
         let controller = AutosaveController(debounce: 100, periodic: 100) { count += 1 }
         controller.flush()
-        XCTAssertEqual(count, 0)
+        #expect(count == 0)
     }
 
-    func testStopPreventsPendingWrite() {
+    @MainActor
+    @Test func StopPreventsPendingWrite() async {
         var count = 0
         let controller = AutosaveController(debounce: 0.05, periodic: 100) { count += 1 }
         controller.markDirty()
         controller.stop()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(count, 0)
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(count == 0)
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter AutosaveControllerTests`
+Run: `./test.sh --filter AutosaveControllerTests`
 Expected: FAIL — `cannot find 'AutosaveController' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/AutosaveController.swift`**
@@ -3080,7 +3103,7 @@ public final class AutosaveController {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `swift test --filter AutosaveControllerTests`
+Run: `./test.sh --filter AutosaveControllerTests`
 Expected: PASS, 5 tests.
 
 - [ ] **Step 5: Commit**
@@ -3112,18 +3135,18 @@ git commit -m "feat(BlotKit): debounced autosave controller"
 
 ```swift
 import NoteCore
-import XCTest
+import Testing
 @testable import BlotKit
 
-final class NoteStoreTests: XCTestCase {
+final class NoteStoreTests {
     private var root: URL!
 
-    override func setUpWithError() throws {
+    init() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("blot-store-\(UUID().uuidString)")
     }
 
-    override func tearDownWithError() throws {
+    deinit {
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -3131,8 +3154,8 @@ final class NoteStoreTests: XCTestCase {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()
         var isDirectory: ObjCBool = false
-        XCTAssertTrue(FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory))
-        XCTAssertTrue(isDirectory.boolValue)
+        #expect(FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory))
+        #expect(isDirectory.boolValue)
     }
 
     func testCreateUntitledNumbersCollisions() throws {
@@ -3141,16 +3164,16 @@ final class NoteStoreTests: XCTestCase {
         let first = try store.createUntitled()
         let second = try store.createUntitled()
         let third = try store.createUntitled()
-        XCTAssertEqual(first.name, "Untitled")
-        XCTAssertEqual(second.name, "Untitled 2")
-        XCTAssertEqual(third.name, "Untitled 3")
+        #expect(first.name == "Untitled")
+        #expect(second.name == "Untitled 2")
+        #expect(third.name == "Untitled 3")
     }
 
     func testCreateUntitledWritesAnEmptyReadableNote() throws {
         let store = NoteStore(folderURL: root)
         try store.ensureFolder()
         let package = try store.createUntitled()
-        XCTAssertEqual(try package.load().note.blocks, [])
+        #expect(try package.load().note.blocks == [])
     }
 
     func testOpenRejectsNonPackage() throws {
@@ -3158,29 +3181,31 @@ final class NoteStoreTests: XCTestCase {
         try store.ensureFolder()
         let file = root.appendingPathComponent("plain.note")
         try Data("x".utf8).write(to: file)
-        XCTAssertThrowsError(try store.open(url: file))
+        #expect(throws: (any Error).self) {
+            try store.open(url: file)
+        }
     }
 }
 
-final class SessionTests: XCTestCase {
+final class SessionTests {
     private var defaults: UserDefaults!
     private var suiteName: String!
 
-    override func setUp() {
+    init() {
         suiteName = "blot-session-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
     }
 
-    override func tearDown() {
+    deinit {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
-    func testLoadReturnsNilWhenNothingSaved() {
+    @Test func LoadReturnsNilWhenNothingSaved() {
         let session = Session(defaults: defaults)
-        XCTAssertNil(session.load())
+        #expect(session.load() == nil)
     }
 
-    func testRoundTrip() {
+    @Test func RoundTrip() {
         let state = SessionState(
             tabs: [
                 TabState(path: "/a.note", caret: 4, selectionLength: 0, scrollX: 0, scrollY: 120, fontSize: 13),
@@ -3190,21 +3215,21 @@ final class SessionTests: XCTestCase {
         )
         let session = Session(defaults: defaults)
         session.save(state)
-        XCTAssertEqual(session.load(), state)
+        #expect(session.load() == state)
     }
 
-    func testClearRemovesState() {
+    @Test func ClearRemovesState() {
         let session = Session(defaults: defaults)
         session.save(SessionState(tabs: [], selectedIndex: 0))
         session.clear()
-        XCTAssertNil(session.load())
+        #expect(session.load() == nil)
     }
 }
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter "NoteStoreTests|SessionTests"`
+Run: `./test.sh --filter "NoteStoreTests|SessionTests"`
 Expected: FAIL — `cannot find 'NoteStore' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/NoteStore.swift`**
@@ -3318,7 +3343,7 @@ public final class Session {
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `swift test --filter "NoteStoreTests|SessionTests"`
+Run: `./test.sh --filter "NoteStoreTests|SessionTests"`
 Expected: PASS, 7 tests.
 
 - [ ] **Step 6: Commit**
@@ -3346,19 +3371,19 @@ git commit -m "feat(BlotKit): note store and session persistence"
 ```swift
 import AppKit
 import NoteCore
-import XCTest
+import Testing
 @testable import BlotKit
 
-final class TabControllerTests: XCTestCase {
+final class TabControllerTests {
     private var root: URL!
 
-    override func setUpWithError() throws {
+    init() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("blot-tab-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    deinit {
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -3377,13 +3402,13 @@ final class TabControllerTests: XCTestCase {
         try package.save(Note(blocks: [.text("hello\n")]))
         let tab = TabController(package: package, fontSize: 13, readOnly: false)
         tab.load()
-        XCTAssertEqual(tab.textView.string, "hello\n")
+        #expect(tab.textView.string == "hello\n")
     }
 
     func testSaveNowPersistsEdits() throws {
         let tab = try makeTab(text: "edited")
         tab.saveNow()
-        XCTAssertEqual(try tab.package.load().note.blocks, [.text("edited")])
+        #expect(try tab.package.load().note.blocks == [.text("edited")])
     }
 
     func testStoredImageIsDownscaledAndWrittenAsAsset() throws {
@@ -3396,14 +3421,14 @@ final class TabControllerTests: XCTestCase {
         )!
         let png = rep.representation(using: .png, properties: [:])!
 
-        let hash = try XCTUnwrap(tab.editor(tab.textView, storeImage: png))
+        let hash = try #require(tab.editor(tab.textView, storeImage: png))
 
-        XCTAssertTrue(tab.package.assetExists(hash: hash))
+        #expect(tab.package.assetExists(hash: hash))
         let reloaded = try tab.package.load().note
-        XCTAssertEqual(reloaded.imageHashes, [hash])
+        #expect(reloaded.imageHashes == [hash])
         let data = try tab.package.assetData(hash: hash)
         let size = ImageDownscaleResultSize.measure(data)
-        XCTAssertEqual(max(size.0, size.1), 4000)
+        #expect(max(size.0, size.1) == 4000)
     }
 
     func testReadOnlyTabDoesNotWrite() throws {
@@ -3413,8 +3438,8 @@ final class TabControllerTests: XCTestCase {
         tab.load()
         tab.textView.string = "changed"
         tab.saveNow()
-        XCTAssertEqual(try package.load().note.blocks, [.text("keep")])
-        XCTAssertFalse(tab.textView.isEditable)
+        #expect(try package.load().note.blocks == [.text("keep")])
+        #expect(!(tab.textView.isEditable))
     }
 
     func testStateRoundTrip() throws {
@@ -3422,10 +3447,10 @@ final class TabControllerTests: XCTestCase {
         tab.textView.setSelectedRange(NSRange(location: 2, length: 3))
         tab.fontSize = 18
         let state = tab.captureState()
-        XCTAssertEqual(state.path, tab.package.url.path)
-        XCTAssertEqual(state.caret, 2)
-        XCTAssertEqual(state.selectionLength, 3)
-        XCTAssertEqual(state.fontSize, 18)
+        #expect(state.path == tab.package.url.path)
+        #expect(state.caret == 2)
+        #expect(state.selectionLength == 3)
+        #expect(state.fontSize == 18)
     }
 }
 
@@ -3439,7 +3464,7 @@ private enum ImageDownscaleResultSize {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `swift test --filter TabControllerTests`
+Run: `./test.sh --filter TabControllerTests`
 Expected: FAIL — `cannot find 'TabController' in scope`.
 
 - [ ] **Step 3: Write `Sources/BlotKit/TabController.swift`**
@@ -3645,7 +3670,7 @@ public final class Preferences {
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `swift test --filter TabControllerTests`
+Run: `./test.sh --filter TabControllerTests`
 Expected: PASS, 5 tests.
 
 - [ ] **Step 6: Commit**
@@ -4631,7 +4656,7 @@ fi
 
 - [ ] **Step 4: Run the whole test suite**
 
-Run: `swift test`
+Run: `./test.sh`
 Expected: PASS, every test from tasks 1–16.
 
 - [ ] **Step 5: Run the acceptance script from the spec**

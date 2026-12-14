@@ -1,8 +1,6 @@
-import XCTest
+import Testing
 @testable import BlotKit
 
-final class BlotKitSmokeTests: XCTestCase {
-    func testEditorFontSizeIsThirteen() {
-        XCTAssertEqual(Theme.editorFontSize, 13)
-    }
+@Test func editorFontSizeIsThirteen() {
+    #expect(Theme.editorFontSize == 13)
 }

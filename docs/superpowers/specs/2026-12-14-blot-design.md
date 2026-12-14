@@ -434,3 +434,18 @@ Manual acceptance script (run before each release):
 Sidebar / library view, cross-note search (FTS), per-note version history,
 Markdown export, sync, line numbers, print, image captions, tab reordering by
 drag, multiple windows.
+
+## Appendix: test toolchain constraint
+
+Command Line Tools ships no XCTest, so `swift test` cannot find `XCTest`, and it
+does not put swift-testing's framework on SwiftPM's search path either. The
+project therefore:
+
+- writes all tests with swift-testing (`import Testing`, `@Test`, `#expect`,
+  `#require`), and
+- runs them through `./test.sh`, which adds `-F`/`-I`/`-rpath` for
+  `/Library/Developer/CommandLineTools/Library/Developer/Frameworks` and
+  `/Library/Developer/CommandLineTools/Library/Developer/usr/lib`.
+
+Installing full Xcode would remove the need for the wrapper, but is not
+required.
