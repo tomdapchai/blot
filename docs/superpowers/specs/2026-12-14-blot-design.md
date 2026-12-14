@@ -206,9 +206,11 @@ Display:
   lazily on first draw and cached per hash in a small LRU. The full-resolution
   file is never loaded into memory for ordinary display.
 - Default width is the intrinsic size capped to the text container width minus
-  insets. With the caret on the image's line, ⌥← / ⌥→ shrink and grow the
-  attachment by 10% steps while preserving aspect ratio; the chosen width is
-  stored in `width`. Dragging the right edge is a follow-up, not v1.
+  insets. With the caret on an image's line, ⌥⌘↓ / ⌥⌘↑ grow and shrink the
+  attachment by 10% steps while preserving aspect ratio, and the right-click menu
+  offers Larger / Smaller / Fit to Width / Actual Size; the chosen width is
+  stored in `width`. ⌥← / ⌥→ are not used for this — they stay word movement.
+  Dragging the right edge is a follow-up, not v1.
 - Double-click opens an in-window overlay showing the full-resolution image
   fitted to the window, with ⌘+ for 100% and Esc to close. An overlay rather
   than a sheet, because sheets animate.
@@ -305,7 +307,11 @@ One small window, three groups, no tabs, no animation:
   Find Previous ⇧⌘G
 - View: Zoom In ⌘+, Zoom Out ⌘−, Actual Size ⌘0, Toggle Word Wrap,
   Toggle Spell Check, Appearance (System / Light / Dark)
-- Window: Minimize, Zoom, Next Tab ⌃Tab, Previous Tab ⌃⇧Tab, ⌘1…⌘9
+- Window: Minimize, Zoom, Next Tab ⌃Tab / ⌥⌘→, Previous Tab ⌃⇧Tab / ⌥⌘←,
+  ⌘1…⌘9
+- Image (only while the caret is on an image): Larger ⌥⌘↓, Smaller ⌥⌘↑,
+  Fit to Width, Actual Size — also available from the right-click menu, which
+  is the discoverable path.
 
 ## 14. Module layout
 
