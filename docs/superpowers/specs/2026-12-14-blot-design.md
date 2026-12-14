@@ -145,6 +145,27 @@ with no save step. No UI, no prompt; the file just exists.
 Undo is `NSUndoManager` on the text view, per tab, in memory only. It does not
 survive quit.
 
+### 7.2 Why there is no session "shadow copy"
+
+NotepadNext keeps drafts as *copies* of unsaved buffers: it writes each one with
+`saveCopyAs` into `<AppData>/session/<uuid>` and records the list in
+`~/.config/NotepadNext/NotepadNext.ini` under `[CurrentSession]`. On macOS that
+is `~/Library/Application Support/NotepadNext/NotepadNext/session/`.
+
+That model has three consequences Blot deliberately avoids:
+
+1. **The draft is not the file.** Until you save, the file on disk holds old
+   content and the real text lives in a side directory. Every save-session call
+   clears that directory before rewriting it, so a draft that is not in the
+   current tab list is destroyed silently.
+2. **It is text only.** The copy is a byte-for-byte dump of a Scintilla buffer,
+   which is why inline images are structurally impossible there, not merely
+   unimplemented.
+3. **Two sources of truth.** Restoring a draft means deciding which copy wins.
+
+In Blot the note file *is* the draft. Autosave writes the real file atomically,
+so there is no second copy to fall out of sync and nothing to restore at launch.
+
 ## 9. Editor behaviour
 
 - One `NSTextView` per tab inside an `NSScrollView`, `usesFindBar = true`
