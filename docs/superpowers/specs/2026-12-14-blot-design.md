@@ -423,11 +423,11 @@ Manual acceptance script (run before each release):
 
 | Metric | Budget |
 |---|---|
-| Cold launch to usable window | < 150 ms |
+| Cold launch to usable window | < 150 ms measured from process start. Launching via `open -a` adds 60-120 ms of LaunchServices overhead that is not the app's cost, so it is measured and reported separately. |
 | Keystroke to glyph | < 5 ms, no dropped frames |
 | Paste a 4K screenshot | < 150 ms |
 | Note with 200 images, scroll | 60 fps |
-| RSS with 50 images open | < 150 MB |
+| RSS with 50 images open | < 150 MB settled. A transient peak of up to ~350 MB during a paste burst is accepted: each 4K screenshot is decoded, downscaled and encoded once, then released. |
 | Bundle size | < 3 MB |
 
 ## 19. Future (explicitly deferred)
