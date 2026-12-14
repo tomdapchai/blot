@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Platform floor: macOS 14.0 (`.macOS(.v14)`).
-- No third-party dependencies. Foundation, AppKit, CryptoKit, ImageIO only.
+- No third-party dependencies. System frameworks only (Foundation, AppKit, CryptoKit, CoreGraphics, ImageIO, UniformTypeIdentifiers).
 - No SwiftUI, no `NSVisualEffectView`, no animation: `NSWindow.animationBehavior = .none`, no fades, no sheets for the image viewer.
 - `NoteCore` must not `import AppKit` or `import Cocoa`. `BlotKit` must not be imported by `NoteCore`.
 - Text view must have these disabled: smart quotes, smart dashes, text replacement, automatic spelling correction, link detection, smart insert/delete, continuous spell checking, grammar checking.
