@@ -61,10 +61,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// selector. Per-window appearance gives the same result and never
     /// touches the broken app-level backstop.
     public static func applyAppearance() {
+        guard let delegate = NSApp.delegate as? AppDelegate else { return }
         let appearance = storedAppearance()
-        for window in NSApp.windows {
-            window.appearance = appearance
-        }
+        // Only our own two windows: NSApp.windows can include transient menu
+        // windows while a popup is closing, and walking those is what triggers
+        // AppKit's NSMenuItem appearance-backstop crash on macOS 26.
+        delegate.windowController?.window?.appearance = appearance
+        delegate.windowController?.preferencesController?.window?.appearance = appearance
     }
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

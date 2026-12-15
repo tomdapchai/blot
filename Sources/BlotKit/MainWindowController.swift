@@ -585,7 +585,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     @objc public func setAppearance(_ sender: NSMenuItem) {
         let value = (sender.representedObject as? String) ?? "system"
         Preferences.shared.appearance = Preferences.Appearance(rawValue: value) ?? .system
-        AppDelegate.applyAppearance()
+        DispatchQueue.main.async {
+            AppDelegate.applyAppearance()
+        }
     }
 
     @objc public func selectTabByNumber(_ sender: NSMenuItem) {

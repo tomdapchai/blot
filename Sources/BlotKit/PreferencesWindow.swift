@@ -184,6 +184,9 @@ public final class PreferencesWindowController: NSWindowController {
     @objc private func appearanceChanged() {
         let values = ["light", "dark", "system"]
         Preferences.shared.appearance = Preferences.Appearance(rawValue: values[appearancePopup.indexOfSelectedItem]) ?? .system
-        AppDelegate.applyAppearance()
+        // Let the popup menu finish closing before changing window appearance.
+        DispatchQueue.main.async {
+            AppDelegate.applyAppearance()
+        }
     }
 }
