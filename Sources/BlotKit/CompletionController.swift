@@ -11,7 +11,7 @@ public final class CompletionController: NSObject {
     private var index = WordIndex()
     private var rebuildWork: DispatchWorkItem?
     private var panel: NSPanel?
-    private var tableView: NSTableView?
+    private var listView: CompletionListView?
     private var items: [String] = []
     private var partialRange: NSRange?
 
@@ -117,24 +117,38 @@ public final class CompletionController: NSObject {
     private func showPanel() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        tableView?.reloadData()
-        guard let range = partialRange else { return }
+        guard let range = partialRange, let listView else { return }
+
+        let font = textView.font
+            ?? Theme.editorFont(size: Preferences.shared.fontSize, monospaced: Preferences.shared.monospacedFont)
+        listView.font = font
+        listView.items = items
+        listView.selectedIndex = min(max(0, listView.selectedIndex), max(0, items.count - 1))
+
         // `firstRect(forCharacterRange:)` already answers in screen coordinates,
         // which is the space a window frame lives in; converting again would
         // move the panel off the caret.
+        let wordStartRect = textView.firstRect(
+            forCharacterRange: NSRange(location: range.location, length: 0),
+            actualRange: nil
+        )
         let caretRect = textView.firstRect(
             forCharacterRange: NSRange(location: range.location + range.length, length: 0),
             actualRange: nil
         )
-        let height = CGFloat(min(items.count, 8)) * 20 + 4
-        let size = NSSize(width: 220, height: height)
-        var origin = NSPoint(x: caretRect.minX, y: caretRect.minY - height)
+        let size = CompletionListView.size(for: items, font: font)
+        // Align the list with the start of the word being typed (like the
+        // editor's own list), so it does not creep right with every keystroke.
+        let alignedX = abs(wordStartRect.minY - caretRect.minY) < 2
+            ? wordStartRect.minX
+            : caretRect.minX
+        var origin = NSPoint(x: alignedX, y: caretRect.minY - size.height - 1)
         // Keep the popup on screen: flip it above the caret when there is not
         // enough room below (e.g. typing on the last line at the bottom edge),
         // and clamp horizontally so the list never hangs off the display.
         if let visible = (textView.window?.screen ?? NSScreen.main)?.visibleFrame {
             if origin.y < visible.minY + 6 {
-                origin.y = caretRect.maxY + 2
+                origin.y = caretRect.maxY + 1
             }
             origin.x = min(max(origin.x, visible.minX + 6), visible.maxX - size.width - 6)
             origin.y = min(max(origin.y, visible.minY + 6), visible.maxY - size.height - 6)
@@ -144,14 +158,11 @@ public final class CompletionController: NSObject {
         if panel.parent == nil {
             textView.window?.addChildWindow(panel, ordered: .above)
         }
-        if let selected = tableView?.selectedRow, selected < 0, !items.isEmpty {
-            tableView?.selectRowIndexes([0], byExtendingSelection: false)
-        }
     }
 
     private func makePanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 220, height: 160),
+            contentRect: NSRect(x: 0, y: 0, width: 160, height: 120),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -163,29 +174,15 @@ public final class CompletionController: NSObject {
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
 
-        let table = NSTableView()
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("word"))
-        column.width = 200
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.rowHeight = 20
-        table.dataSource = self
-        table.delegate = self
-        table.target = self
-        table.action = #selector(rowClicked)
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = false
-        scroll.autoresizingMask = [.width, .height]
-        scroll.frame = panel.contentView?.bounds ?? .zero
-        panel.contentView?.addSubview(scroll)
-        tableView = table
+        let list = CompletionListView(frame: panel.contentView?.bounds ?? .zero)
+        list.autoresizingMask = [.width, .height]
+        list.onChoose = { [weak self] index in
+            guard let self, self.items.indices.contains(index) else { return }
+            self.accept(completion: self.items[index])
+        }
+        panel.contentView?.addSubview(list)
+        listView = list
         return panel
-    }
-
-    @objc private func rowClicked() {
-        guard let row = tableView?.clickedRow, row >= 0, row < items.count else { return }
-        accept(completion: items[row])
     }
 
     // MARK: - Keys
@@ -235,15 +232,14 @@ public final class CompletionController: NSObject {
     }
 
     private var selectedItem: String? {
-        guard let row = tableView?.selectedRow, row >= 0, row < items.count else { return nil }
-        return items[row]
+        guard let listView, items.indices.contains(listView.selectedIndex) else { return nil }
+        return items[listView.selectedIndex]
     }
 
     private func moveSelection(by delta: Int) {
-        guard !items.isEmpty else { return }
-        let current = tableView?.selectedRow ?? 0
-        let next = min(max(0, current + delta), items.count - 1)
-        tableView?.selectRowIndexes([next], byExtendingSelection: false)
+        guard !items.isEmpty, let listView else { return }
+        let current = listView.selectedIndex
+        listView.selectedIndex = min(max(0, current + delta), items.count - 1)
     }
 
     /// Replaces only the partial word under the caret. The range is recomputed
@@ -271,27 +267,6 @@ public final class CompletionController: NSObject {
         panel?.parent?.removeChildWindow(panel!)
         panel?.orderOut(nil)
         items = []
-    }
-}
-
-extension CompletionController: NSTableViewDataSource, NSTableViewDelegate {
-    public func numberOfRows(in tableView: NSTableView) -> Int { items.count }
-
-    public func tableView(
-        _ tableView: NSTableView,
-        viewFor tableColumn: NSTableColumn?,
-        row: Int
-    ) -> NSView? {
-        let identifier = NSUserInterfaceItemIdentifier("cell")
-        let label: NSTextField
-        if let reused = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField {
-            label = reused
-        } else {
-            label = NSTextField(labelWithString: "")
-            label.identifier = identifier
-            label.font = Theme.editorFont(size: 12, monospaced: false)
-        }
-        label.stringValue = items[row]
-        return label
+        listView?.selectedIndex = 0
     }
 }

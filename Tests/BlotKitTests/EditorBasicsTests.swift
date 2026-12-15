@@ -82,6 +82,16 @@ final class EditorBasicsTests {
         #expect(first.maxX <= strip.bounds.width - 28 + 0.5)
     }
 
+    @Test func CompletionListHugsItsItems() {
+        let font = Theme.editorFont(size: 13, monospaced: true)
+        let short = CompletionListView.size(for: ["bank"], font: font)
+        let long = CompletionListView.size(for: ["bandwagon"], font: font)
+        #expect(short.width < long.width)
+        #expect(short.width < 100)
+        #expect(long.width <= 340)
+        #expect(short.height == CompletionListView.rowHeight(for: font) + 2)
+    }
+
     @Test func ScrollWheelAppliesSpeedMultiplier() throws {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
         let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 4000))
