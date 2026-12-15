@@ -298,14 +298,14 @@ public final class EditorTextView: NSTextView {
         guard showsLineNumbers,
               let layoutManager,
               let container = textContainer,
-              let storage = textStorage,
-              storage.length > 0
+              let storage = textStorage
         else { return }
 
-        let ns = storage.string as NSString
         let origin = textContainerOrigin
 
         // Gutter fill and its hairline, in the same flat palette as the tab bar.
+        // This is drawn for an empty note too, so the left column never appears
+        // only after the first character is typed and only under that line.
         Theme.gutterBackgroundColor().setFill()
         NSRect(x: 0, y: rect.minY, width: gutterWidth, height: rect.height).fill()
         if gutterWidth > 0 {
@@ -313,6 +313,12 @@ public final class EditorTextView: NSTextView {
             NSRect(x: gutterWidth - 1, y: rect.minY, width: 1, height: rect.height).fill()
         }
 
+        if storage.length == 0 {
+            drawLineNumber(1, atY: origin.y + 2)
+            return
+        }
+
+        let ns = storage.string as NSString
         let containerRect = rect.offsetBy(dx: -origin.x, dy: -origin.y)
         let visibleGlyphs = layoutManager.glyphRange(forBoundingRect: containerRect, in: container)
         guard visibleGlyphs.length > 0 else { return }
@@ -334,19 +340,9 @@ public final class EditorTextView: NSTextView {
             let startsLine = charIndex == 0 || ns.character(at: charIndex - 1) == 0x0A
 
             if startsLine {
-                let label = "\(lineNumber)" as NSString
-                let attributes: [NSAttributedString.Key: Any] = [
-                    .font: lineNumberFont,
-                    .foregroundColor: Theme.lineNumberColor(),
-                ]
-                let size = label.size(withAttributes: attributes)
                 // Top-aligned, not centred: a line holding a tall image would
                 // otherwise have its number floating in the middle of the image.
-                let labelOrigin = NSPoint(
-                    x: gutterWidth - size.width - 8,
-                    y: fragment.minY + origin.y + 2
-                )
-                label.draw(at: labelOrigin, withAttributes: attributes)
+                drawLineNumber(lineNumber, atY: fragment.minY + origin.y + 2)
                 lineNumber += 1
             }
 
@@ -354,6 +350,16 @@ public final class EditorTextView: NSTextView {
             if next <= glyphIndex { break }
             glyphIndex = next
         }
+    }
+
+    private func drawLineNumber(_ number: Int, atY y: CGFloat) {
+        let label = "\(number)" as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: lineNumberFont,
+            .foregroundColor: Theme.lineNumberColor(),
+        ]
+        let size = label.size(withAttributes: attributes)
+        label.draw(at: NSPoint(x: gutterWidth - size.width - 8, y: y), withAttributes: attributes)
     }
 
 
