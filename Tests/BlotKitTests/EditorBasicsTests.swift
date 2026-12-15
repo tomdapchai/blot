@@ -28,8 +28,9 @@ final class EditorBasicsTests {
         #expect(third.minY > second.minY)
         #expect(abs(first.height - second.height) < 0.5)
         #expect(third.minY > first.maxY)
-        // The band spans the text column, starting after the gutter.
-        #expect(first.minX == editor.textContainerInset.width)
+        // The band starts after the gutter and runs to the right edge.
+        #expect(first.minX == editor.gutterWidth)
+        #expect(abs(first.maxX - editor.bounds.width) < 0.01)
     }
 
     @Test func CurrentLineHighlightAppearsOnTrailingEmptyLine() throws {
@@ -40,6 +41,21 @@ final class EditorBasicsTests {
         let lineOne = try #require(editor.currentLineHighlightRect())
         #expect(first.minY >= lineOne.maxY - 0.5)
         #expect(first.height > 0)
+    }
+
+    @Test func EditorPaddingIsAsymmetricAndBalanced() throws {
+        let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        editor.setFrameSize(NSSize(width: 700, height: 400))
+        let origin = editor.textContainerOrigin
+        #expect(origin.x == editor.gutterWidth + Theme.textLeftPadding)
+        let containerWidth = try #require(editor.textContainer?.containerSize.width)
+        let rightEdge = origin.x + containerWidth
+        #expect(abs(rightEdge - (editor.bounds.width - Theme.textRightPadding)) < 0.5)
+        // The highlight spans from the gutter separator all the way to the edge.
+        editor.setNote(Note(blocks: [.text("hello")]))
+        let highlight = try #require(editor.currentLineHighlightRect())
+        #expect(highlight.minX == editor.gutterWidth)
+        #expect(abs(highlight.maxX - editor.bounds.width) < 0.5)
     }
 
     @Test func CurrentLineHighlightOnEmptyDocument() throws {
@@ -98,11 +114,12 @@ final class EditorBasicsTests {
         scroll.documentView = editor
         let lines = (1...300).map { "line \($0)" }.joined(separator: "\n")
         editor.setNote(Note(blocks: [.text(lines)]))
-        editor.setFrameSize(NSSize(width: 400, height: 4000))
+        editor.frame = NSRect(x: 0, y: 0, width: 400, height: 4000)
         editor.layoutSubtreeIfNeeded()
         let clip = scroll.contentView
         clip.scroll(to: .zero)
         scroll.reflectScrolledClipView(clip)
+        let startY = clip.bounds.origin.y
 
         guard let cg = CGEvent(
             scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -10, wheel2: 0, wheel3: 0
@@ -113,12 +130,12 @@ final class EditorBasicsTests {
 
         editor.scrollSpeedOverride = 2.0
         editor.scrollWheel(with: event)
-        #expect(abs(clip.bounds.origin.y - 20) < 0.01)
+        #expect(abs(clip.bounds.origin.y - (startY + 20)) < 0.01)
 
-        clip.scroll(to: .zero)
+        clip.scroll(to: NSPoint(x: 0, y: startY))
         scroll.reflectScrolledClipView(clip)
         editor.scrollSpeedOverride = 1.0
         editor.scrollWheel(with: event)
-        #expect(abs(clip.bounds.origin.y - 10) < 0.01)
+        #expect(abs(clip.bounds.origin.y - (startY + 10)) < 0.01)
     }
 }

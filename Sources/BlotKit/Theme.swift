@@ -3,7 +3,15 @@ import AppKit
 public enum Theme {
     public static let editorFontSize: CGFloat = 13
     public static let tabStripHeight: CGFloat = 28
+    /// Vertical padding above the first and below the last line.
     public static let textInset: CGFloat = 8
+    /// Gap between the gutter separator and the text column.
+    public static let textLeftPadding: CGFloat = 10
+    /// Small breathing room on the right edge so text never touches the edge
+    /// or an overlay scroller.
+    public static let textRightPadding: CGFloat = 14
+    /// Inner padding of the line-number gutter around the digits.
+    public static let gutterPadding: CGFloat = 16
 
     public static func editorFont(size: CGFloat, monospaced: Bool) -> NSFont {
         if monospaced {

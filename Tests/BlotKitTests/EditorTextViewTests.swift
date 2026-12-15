@@ -366,8 +366,8 @@ final class EditorTextViewTests {
 
     @Test func RightClickOnAnImageOffersTheImageMenu() {
         let (window, editor) = makeWindowEditor()
-        let inset = editor.textContainerInset
-        let event = rightClick(editor, in: window, at: NSPoint(x: inset.width + 20, y: inset.height + 20))
+        let origin = editor.textContainerOrigin
+        let event = rightClick(editor, in: window, at: NSPoint(x: origin.x + 20, y: origin.y + 20))
 
         // `menu(for:)` presents the menu itself (AppKit would otherwise add its
         // own AutoFill submenu to it), so the menu's contents are checked on the
@@ -387,8 +387,8 @@ final class EditorTextViewTests {
 
     @Test func RightClickOnTextDoesNotOfferTheImageMenu() {
         let (window, editor) = makeWindowEditor()
-        let inset = editor.textContainerInset
-        let event = rightClick(editor, in: window, at: NSPoint(x: inset.width + 20, y: inset.height + 300))
+        let origin = editor.textContainerOrigin
+        let event = rightClick(editor, in: window, at: NSPoint(x: origin.x + 20, y: origin.y + 300))
 
         #expect(editor.attachmentHit(for: event) == nil)
     }

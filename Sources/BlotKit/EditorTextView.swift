@@ -55,7 +55,37 @@ public final class EditorTextView: NSTextView {
     }
 
     private let lineNumberFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-    private var gutterWidth: CGFloat = 0
+    private(set) var gutterWidth: CGFloat = 0
+    private var gutterDigits = 0
+
+    private var leftTextPadding: CGFloat {
+        showsLineNumbers ? Theme.textLeftPadding : Theme.textRightPadding
+    }
+
+    /// Total horizontal space occupied by gutter, text padding and right
+    /// padding. TextKit keeps a symmetric inset, so half of this goes into
+    /// `textContainerInset.width`; `textContainerOrigin` then places the
+    /// container at the real asymmetric left edge.
+    var horizontalContentInsets: CGFloat {
+        gutterWidth + leftTextPadding + Theme.textRightPadding
+    }
+
+    public override var textContainerOrigin: NSPoint {
+        NSPoint(x: gutterWidth + leftTextPadding, y: Theme.textInset)
+    }
+
+    private func syncTextContainerInsets() {
+        textContainerInset = NSSize(
+            width: horizontalContentInsets / 2,
+            height: Theme.textInset
+        )
+        if let container = textContainer, container.widthTracksTextView {
+            container.containerSize = NSSize(
+                width: max(0, bounds.width - horizontalContentInsets),
+                height: CGFloat.greatestFiniteMagnitude
+            )
+        }
+    }
 
     // NSTextView has two designated initializers. `init(frame:)` is the one that
     // builds the whole TextKit 1 stack, and AppKit routes it back through
@@ -96,12 +126,9 @@ public final class EditorTextView: NSTextView {
         // layout on every scroll tick is what makes scrolling feel sticky.
         layoutManager?.allowsNonContiguousLayout = true
         autoresizingMask = [.width]
-        textContainerInset = NSSize(width: Theme.textInset, height: Theme.textInset)
+        textContainer?.lineFragmentPadding = 0
         textContainer?.widthTracksTextView = true
-        textContainer?.containerSize = NSSize(
-            width: 0,
-            height: CGFloat.greatestFiniteMagnitude
-        )
+        syncTextContainerInsets()
         backgroundColor = Theme.backgroundColor()
         insertionPointColor = .textColor
         applyTheme(fontSize: fontSize, monospaced: monospaced)
@@ -238,18 +265,21 @@ public final class EditorTextView: NSTextView {
     }
 
     private func updateGutterWidth() {
+        let digits = max(2, String(lineCount).count)
         let newWidth: CGFloat
         if showsLineNumbers {
-            let digits = max(2, String(lineCount).count)
             let digitWidth = ("8" as NSString).size(withAttributes: [.font: lineNumberFont]).width
-            newWidth = ceil(digitWidth * CGFloat(digits)) + 20
+            newWidth = ceil(digitWidth * CGFloat(digits)) + Theme.gutterPadding
         } else {
-            newWidth = Theme.textInset
+            newWidth = 0
         }
-        guard abs(newWidth - gutterWidth) > 0.5 else { return }
+        if abs(newWidth - gutterWidth) <= 0.5, showsLineNumbers ? digits == gutterDigits : gutterDigits == 0 {
+            return
+        }
         gutterWidth = newWidth
-        textContainerInset = NSSize(width: gutterWidth, height: textContainerInset.height)
-        // Changing the inset changes the width available to the text, so image
+        gutterDigits = showsLineNumbers ? digits : 0
+        syncTextContainerInsets()
+        // Changing the gutter changes the width available to the text, so image
         // attachments must be measured again or their lines keep the old height.
         if let container = textContainer, (textStorage?.length ?? 0) > 0 {
             layoutManager?.invalidateLayout(
@@ -273,15 +303,17 @@ public final class EditorTextView: NSTextView {
         else { return }
 
         let ns = storage.string as NSString
-        let inset = textContainerInset
+        let origin = textContainerOrigin
 
         // Gutter fill and its hairline, in the same flat palette as the tab bar.
         Theme.gutterBackgroundColor().setFill()
-        NSRect(x: 0, y: rect.minY, width: inset.width, height: rect.height).fill()
-        Theme.gutterSeparatorColor().setFill()
-        NSRect(x: inset.width - 1, y: rect.minY, width: 1, height: rect.height).fill()
+        NSRect(x: 0, y: rect.minY, width: gutterWidth, height: rect.height).fill()
+        if gutterWidth > 0 {
+            Theme.gutterSeparatorColor().setFill()
+            NSRect(x: gutterWidth - 1, y: rect.minY, width: 1, height: rect.height).fill()
+        }
 
-        let containerRect = rect.offsetBy(dx: -inset.width, dy: -inset.height)
+        let containerRect = rect.offsetBy(dx: -origin.x, dy: -origin.y)
         let visibleGlyphs = layoutManager.glyphRange(forBoundingRect: containerRect, in: container)
         guard visibleGlyphs.length > 0 else { return }
 
@@ -310,11 +342,11 @@ public final class EditorTextView: NSTextView {
                 let size = label.size(withAttributes: attributes)
                 // Top-aligned, not centred: a line holding a tall image would
                 // otherwise have its number floating in the middle of the image.
-                let origin = NSPoint(
-                    x: inset.width - size.width - 8,
-                    y: fragment.minY + inset.height + 2
+                let labelOrigin = NSPoint(
+                    x: gutterWidth - size.width - 8,
+                    y: fragment.minY + origin.y + 2
                 )
-                label.draw(at: origin, withAttributes: attributes)
+                label.draw(at: labelOrigin, withAttributes: attributes)
                 lineNumber += 1
             }
 
@@ -334,8 +366,9 @@ public final class EditorTextView: NSTextView {
         guard let layoutManager, let container = textContainer, let storage = textStorage else {
             return nil
         }
-        let inset = textContainerInset
-        let width = max(0, bounds.width - inset.width * 2)
+        let origin = textContainerOrigin
+        let startX: CGFloat = (showsLineNumbers && gutterWidth > 0) ? gutterWidth : 0
+        let width = max(0, bounds.width - startX)
         guard width > 0 else { return nil }
         let selection = selectedRange()
         let location = min(max(0, selection.location), storage.length)
@@ -368,8 +401,8 @@ public final class EditorTextView: NSTextView {
         }
 
         return NSRect(
-            x: inset.width,
-            y: fragment.minY + inset.height,
+            x: startX,
+            y: fragment.minY + origin.y,
             width: width,
             height: fragment.height
         )
@@ -823,9 +856,10 @@ public final class EditorTextView: NSTextView {
     /// so the preceding character is considered too.
     func attachmentHit(for event: NSEvent) -> (attachment: BlotAttachment, range: NSRange)? {
         let point = convert(event.locationInWindow, from: nil)
+        let origin = textContainerOrigin
         let containerPoint = NSPoint(
-            x: point.x - textContainerInset.width,
-            y: point.y - textContainerInset.height
+            x: point.x - origin.x,
+            y: point.y - origin.y
         )
         let index = characterIndexForInsertion(at: containerPoint)
         guard let storage = textStorage else { return nil }
@@ -1005,8 +1039,7 @@ public final class EditorTextView: NSTextView {
         updateCurrentLineHighlight()
         recountLines()
         let neededDigits = max(2, String(lineCount).count)
-        let currentDigits = Int((gutterWidth - 20) / max(1, ("8" as NSString).size(withAttributes: [.font: lineNumberFont]).width))
-        if showsLineNumbers, neededDigits != currentDigits {
+        if showsLineNumbers, neededDigits != gutterDigits {
             updateGutterWidth()
         }
         editorDelegate?.editorTextDidChange(self)
@@ -1025,7 +1058,7 @@ extension EditorTextView: ImageSizing {
            container.containerSize.width > 1 {
             return max(40, container.containerSize.width)
         }
-        return max(40, bounds.width - textContainerInset.width * 2)
+        return max(40, bounds.width - horizontalContentInsets)
     }
 }
 

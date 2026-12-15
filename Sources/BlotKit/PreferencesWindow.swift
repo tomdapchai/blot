@@ -42,7 +42,7 @@ public final class PreferencesWindowController: NSWindowController {
         sizeSlider.doubleValue = Double(prefs.fontSize)
         sizeLabel.stringValue = "\(Int(prefs.fontSize)) pt"
         scrollSlider.doubleValue = prefs.scrollSpeed
-        scrollLabel.stringValue = String(format: "%.1f×", prefs.scrollSpeed)
+        scrollLabel.stringValue = formatSpeed(prefs.scrollSpeed)
         monoCheckbox.state = prefs.monospacedFont ? .on : .off
         wrapCheckbox.state = prefs.wordWrap ? .on : .off
         spellCheckbox.state = prefs.spellCheck ? .on : .off
@@ -158,7 +158,14 @@ public final class PreferencesWindowController: NSWindowController {
         let value = (raw * 4).rounded() / 4
         Preferences.shared.scrollSpeed = value
         scrollSlider.doubleValue = value
-        scrollLabel.stringValue = String(format: "%.2g×", value)
+        scrollLabel.stringValue = formatSpeed(value)
+    }
+
+    private func formatSpeed(_ value: Double) -> String {
+        var text = String(format: "%.2f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return "\(text)×"
     }
 
     @objc private func toggleMonospaced() {

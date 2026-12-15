@@ -14,7 +14,7 @@ public final class TabStripView: NSView {
     private var selectedIndex = 0
     private var hoveredIndex: Int?
     private(set) var tabOffset: CGFloat = 0
-    private let minTabWidth: CGFloat = 40
+    private let minTabWidth: CGFloat = 64
     private let maxTabWidth: CGFloat = 220
     private let newTabWidth: CGFloat = 28
 

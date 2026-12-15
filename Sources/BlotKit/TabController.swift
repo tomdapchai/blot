@@ -119,7 +119,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
             // Force the text view to grow to its widest line so the horizontal
             // scroller has somewhere to scroll to.
             let used = textView.layoutManager?.usedRect(for: textView.textContainer!) ?? .zero
-            let width = max(scrollView.contentSize.width, used.width + textView.textContainerInset.width * 2)
+            let width = max(scrollView.contentSize.width, used.width + textView.horizontalContentInsets)
             textView.setFrameSize(NSSize(width: ceil(width), height: textView.frame.height))
             scrollView.hasHorizontalScroller = true
         }
@@ -212,7 +212,9 @@ public final class TabController: NSObject, EditorTextViewDelegate {
             lines += 1
         }
 
-        var status = "Ln \(line), Col \(column)    ·    \(lines) lines    ·    \(text.length) characters    ·    UTF-8"
+        let lineLabel = lines == 1 ? "1 line" : "\(lines) lines"
+        let characterLabel = text.length == 1 ? "1 character" : "\(text.length) characters"
+        var status = "Ln \(line), Col \(column)    ·    \(lineLabel)    ·    \(characterLabel)    ·    UTF-8"
         if readOnly {
             status += "    ·    READ-ONLY"
         }
