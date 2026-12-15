@@ -58,7 +58,9 @@ public struct NotePackage: Sendable {
     }
 
     public func assetURL(for hash: String) -> URL {
-        assetsURL.appendingPathComponent(Assets.fileName(for: hash))
+        let name = Assets.existingFileName(for: hash, in: assetsURL)
+            ?? Assets.fileName(for: hash)
+        return assetsURL.appendingPathComponent(name)
     }
 
     // MARK: - Load
@@ -261,7 +263,10 @@ public struct NotePackage: Sendable {
     public func writeAsset(_ data: Data) throws -> String {
         try FileManager.default.createDirectory(at: assetsURL, withIntermediateDirectories: true)
         let hash = Assets.hash(of: data)
-        let destination = assetURL(for: hash)
+        let fileExtension = Assets.fileExtension(for: data) ?? "png"
+        let destination = assetsURL.appendingPathComponent(
+            Assets.fileName(for: hash, fileExtension: fileExtension)
+        )
         if !FileManager.default.fileExists(atPath: destination.path) {
             try atomicWrite(data, to: destination)
         }

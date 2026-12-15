@@ -20,6 +20,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     private var storedAssetAwaitingSave = false
 
     public var onTextChange: (() -> Void)?
+    public var onStatusChange: (() -> Void)?
 
     /// Called with a user-facing message when a save fails, so the window can
     /// show a banner instead of the failure living only in the console.
@@ -45,6 +46,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.widthTracksTextView = Preferences.shared.wordWrap
 
+        textView.onSelectionChange = { [weak self] in self?.onStatusChange?() }
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -96,6 +98,37 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         autosave?.flush() ?? true
     }
 
+    public func dismissCompletion() {
+        completion?.dismiss()
+    }
+
+    public func statusText() -> String {
+        let text = textView.string as NSString
+        let selection = textView.selectedRange()
+        let anchor = min(max(0, selection.location), text.length)
+
+        var line = 1
+        var lineStart = 0
+        if anchor > 0 {
+            for index in 0..<anchor where text.character(at: index) == 0x0A {
+                line += 1
+                lineStart = index + 1
+            }
+        }
+        let column = anchor - lineStart + 1
+
+        var lines = 1
+        for index in 0..<text.length where text.character(at: index) == 0x0A {
+            lines += 1
+        }
+
+        var status = "Ln \(line), Col \(column)    ·    \(lines) lines    ·    \(text.length) characters    ·    UTF-8"
+        if readOnly {
+            status += "    ·    READ-ONLY"
+        }
+        return status
+    }
+
     public func teardown() {
         autosave?.stop()
         completion?.dismiss()
@@ -138,6 +171,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         }
         completion?.refresh()
         onTextChange?()
+        onStatusChange?()
     }
 
     public func editor(_ editor: EditorTextView, storeImage data: Data) -> String? {
@@ -145,13 +179,11 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         // disk could not reference the new file anyway.
         guard !readOnly else { return nil }
 
-        let prepared: Data
-        if let result = try? ImageDownscale.fit(data, maxDimension: Assets.maxPixelDimension),
-           case .scaled(let scaled, _, _) = result {
-            prepared = scaled
-        } else {
-            prepared = data
-        }
+        let prepared = (try? ImageCompression.compress(
+            data,
+            maxDimension: Assets.maxPixelDimension,
+            quality: Assets.compressionQuality
+        )) ?? data
         do {
             let hash = try package.writeAsset(prepared)
             storedAssetAwaitingSave = true

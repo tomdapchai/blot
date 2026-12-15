@@ -20,7 +20,7 @@ public final class ImageCache {
     /// memory budget. The entry cap bounds the map; this bounds the pixels,
     /// which is what actually consumes memory. ~64 MB at 4 bytes/pixel.
     private let pixelBudget: Int
-    public static let thumbnailPixelLimit: CGFloat = 1600
+    public static let thumbnailPixelLimit: CGFloat = Assets.maxPixelDimension
 
     public init(packageURL: URL, limit: Int = 40, pixelBudget: Int = 16_000_000) {
         self.packageURL = packageURL
@@ -29,7 +29,10 @@ public final class ImageCache {
     }
 
     private func assetURL(hash: String) -> URL {
-        packageURL.appendingPathComponent("assets").appendingPathComponent(Assets.fileName(for: hash))
+        let directory = packageURL.appendingPathComponent("assets")
+        let name = Assets.existingFileName(for: hash, in: directory)
+            ?? Assets.fileName(for: hash)
+        return directory.appendingPathComponent(name)
     }
 
     public func thumbnail(hash: String) -> NSImage? {

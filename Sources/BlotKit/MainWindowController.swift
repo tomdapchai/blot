@@ -11,6 +11,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
 
     private let tabStrip = TabStripView()
     private let container = AppearanceReportingView()
+    private let statusBar = StatusBarView()
     private let banner = BannerView()
     private var bannerHeight: NSLayoutConstraint!
 
@@ -72,6 +73,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         container.translatesAutoresizingMaskIntoConstraints = false
         container.onAppearanceChange = { [weak self] in self?.applyWindowChrome() }
         content.addSubview(container)
+
+        statusBar.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(statusBar)
         banner.translatesAutoresizingMaskIntoConstraints = false
         banner.isHidden = true
         banner.onHide = { [weak self] in self?.bannerHeight.constant = 0 }
@@ -82,7 +86,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             container.topAnchor.constraint(equalTo: banner.bottomAnchor),
-            container.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            container.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+            statusBar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            statusBar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            statusBar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            statusBar.heightAnchor.constraint(equalToConstant: 22),
             banner.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             banner.topAnchor.constraint(equalTo: content.topAnchor),
@@ -177,6 +185,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
             tab.load()
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
+            tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
             tab.onSaveError = { [weak self] message in self?.showBanner(message) }
             return tab
         } catch {
@@ -344,8 +353,17 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         showCurrentTab()
     }
 
+    private func refreshStatusBar() {
+        guard tabs.indices.contains(currentIndex) else {
+            statusBar.update(text: "")
+            return
+        }
+        statusBar.update(text: tabs[currentIndex].statusText())
+    }
+
     private func showCurrentTab() {
         guard tabs.indices.contains(currentIndex) else { return }
+        for tab in tabs { tab.dismissCompletion() }
         container.subviews.forEach { $0.removeFromSuperview() }
         let scrollView = tabs[currentIndex].scrollView
         scrollView.frame = container.bounds
@@ -353,6 +371,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         container.addSubview(scrollView)
         window?.makeFirstResponder(tabs[currentIndex].textView)
         refreshTitles()
+        refreshStatusBar()
         updateWindowTitleForBanner()
     }
 
@@ -558,6 +577,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
             tab.load()
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
+            tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
             tabs.append(tab)
             currentIndex = tabs.count - 1
             showCurrentTab()

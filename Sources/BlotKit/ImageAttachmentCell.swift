@@ -30,7 +30,13 @@ public final class ImageAttachmentCell: NSTextAttachmentCell {
             return placeholderSize
         }
         let available = max(40, attachment.sizeSource?.availableWidth ?? image.size.width)
-        let requested = attachment.width.map { CGFloat($0) } ?? image.size.width
+        // The width is stored rather than derived from the live container width:
+        // if layout and drawing each recompute it at different moments they
+        // disagree, and the line keeps a taller fragment than the image drawn in
+        // it, leaving a band of white above the picture.
+        let requested = attachment.resolvedWidth
+            ?? attachment.width.map { CGFloat($0) }
+            ?? min(image.size.width, available)
         let width = min(max(40, requested), available)
         return NSSize(width: width, height: width * image.size.height / image.size.width)
     }
@@ -39,15 +45,10 @@ public final class ImageAttachmentCell: NSTextAttachmentCell {
         displaySize()
     }
 
-    public override func cellFrame(
-        for textContainer: NSTextContainer,
-        proposedLineFragment lineFrag: NSRect,
-        glyphPosition position: NSPoint,
-        characterIndex charIndex: Int
-    ) -> NSRect {
-        let size = displaySize()
-        return NSRect(x: 0, y: 0, width: size.width, height: size.height)
-    }
+    // No cellFrame override: the default implementation places the cell so its
+    // bottom sits on the text baseline and grows the line fragment to fit. The
+    // custom override returned a rect starting at the baseline, which drew the
+    // image below its line and left a band of white above it.
 
     public override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
         guard let attachment = blotAttachment,

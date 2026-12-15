@@ -24,6 +24,21 @@ public final class EditorTextView: NSTextView {
         didSet { isEditable = !isReadOnly }
     }
 
+    /// Called whenever the caret or selection moves, so the status bar can
+    /// show the current line and column.
+    public var onSelectionChange: (() -> Void)?
+
+    /// Line numbers in a gutter to the left of the text, like NotepadNext.
+    public var showsLineNumbers = true {
+        didSet {
+            updateGutterWidth()
+            needsDisplay = true
+        }
+    }
+
+    private let lineNumberFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    private var gutterWidth: CGFloat = 0
+
     // NSTextView has two designated initializers. `init(frame:)` is the one that
     // builds the whole TextKit 1 stack, and AppKit routes it back through
     // `init(frame:textContainer:)` on the dynamic class, so the container form
@@ -59,6 +74,9 @@ public final class EditorTextView: NSTextView {
 
         isHorizontallyResizable = false
         isVerticallyResizable = true
+        // TextKit 1 lays out the whole document unless this is on, and a full
+        // layout on every scroll tick is what makes scrolling feel sticky.
+        layoutManager?.allowsNonContiguousLayout = true
         autoresizingMask = [.width]
         textContainerInset = NSSize(width: Theme.textInset, height: Theme.textInset)
         textContainer?.widthTracksTextView = true
@@ -69,6 +87,7 @@ public final class EditorTextView: NSTextView {
         backgroundColor = Theme.backgroundColor()
         insertionPointColor = .textColor
         applyTheme(fontSize: fontSize, monospaced: monospaced)
+        updateGutterWidth()
     }
 
     public func applyTheme(fontSize: CGFloat, monospaced: Bool) {
@@ -84,26 +103,201 @@ public final class EditorTextView: NSTextView {
                 value: attributes[.paragraphStyle] as Any,
                 range: NSRange(location: 0, length: storage.length)
             )
+            applyImageParagraphStyles(to: storage)
         }
         backgroundColor = Theme.backgroundColor()
     }
 
-    public var baseAttributes: [NSAttributedString.Key: Any] {
+    private func paragraphStyle(lineHeightMultiple: CGFloat) -> NSParagraphStyle {
         let font = Theme.editorFont(size: fontSize, monospaced: monospaced)
         let style = NSMutableParagraphStyle()
         style.defaultTabInterval = ("    " as NSString).size(withAttributes: [.font: font]).width
         style.tabStops = []
-        style.lineHeightMultiple = 1.2
+        style.lineHeightMultiple = lineHeightMultiple
+        return style
+    }
+
+    public var baseAttributes: [NSAttributedString.Key: Any] {
+        let font = Theme.editorFont(size: fontSize, monospaced: monospaced)
         return [
             .font: font,
             .foregroundColor: Theme.textColor(),
-            .paragraphStyle: style,
+            .paragraphStyle: paragraphStyle(lineHeightMultiple: 1.2),
         ]
+    }
+
+    /// Attributes for an image's own paragraph. The 1.2 line-height multiple used
+    /// for text is deliberately absent: a tall attachment line that inherits it
+    /// grows by 20%, and the cell is drawn at the bottom of that taller fragment,
+    /// leaving a band of white above the picture.
+    public var imageAttributes: [NSAttributedString.Key: Any] {
+        let font = Theme.editorFont(size: fontSize, monospaced: monospaced)
+        return [
+            .font: font,
+            .foregroundColor: Theme.textColor(),
+            .paragraphStyle: paragraphStyle(lineHeightMultiple: 1.0),
+        ]
+    }
+
+    private func applyImageParagraphStyles(to storage: NSAttributedString) {
+        let ns = storage.string as NSString
+        let style = paragraphStyle(lineHeightMultiple: 1.0)
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard value is BlotAttachment, let mutable = storage as? NSMutableAttributedString else { return }
+            var target = range
+            // The newline that ends the image's paragraph belongs to the same
+            // paragraph, and carries the paragraph style TextKit reads for it.
+            if NSMaxRange(target) < ns.length, ns.character(at: NSMaxRange(target)) == 0x0A {
+                target.length += 1
+            }
+            mutable.addAttribute(.paragraphStyle, value: style, range: target)
+        }
     }
 
     var fullRange: NSRange {
         NSRange(location: 0, length: textStorage?.length ?? 0)
     }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard textStorage?.length ?? 0 > 0 else { return }
+        fitAttachmentsToWidth()
+    }
+
+    /// Gives every "fit to width" image a concrete width for the current column,
+    /// so layout and drawing agree on its size. Runs on load and on resize.
+    private func fitAttachmentsToWidth() {
+        guard let storage = textStorage, let container = textContainer, storage.length > 0 else { return }
+        let available = availableWidth
+        var changed = false
+
+        storage.enumerateAttribute(.attachment, in: fullRange) { value, _, _ in
+            guard let attachment = value as? BlotAttachment, attachment.fitsWidth else { return }
+            let natural = attachment.imageProvider?.thumbnail(for: attachment.assetHash)?.size.width ?? available
+            let newWidth = max(40, min(natural, available))
+            if attachment.resolvedWidth.map({ abs($0 - newWidth) > 0.5 }) ?? true {
+                attachment.resolvedWidth = newWidth
+                changed = true
+            }
+        }
+
+        guard changed else { return }
+        layoutManager?.invalidateLayout(forCharacterRange: fullRange, actualCharacterRange: nil)
+        layoutManager?.ensureLayout(for: container)
+        needsDisplay = true
+    }
+
+    public override func setSelectedRange(
+        _ charRange: NSRange,
+        affinity: NSSelectionAffinity,
+        stillSelecting stillSelectingFlag: Bool
+    ) {
+        super.setSelectedRange(charRange, affinity: affinity, stillSelecting: stillSelectingFlag)
+        onSelectionChange?()
+    }
+
+    // MARK: - Line numbers
+
+    private var cachedLineCount = 1
+
+    private var lineCount: Int { cachedLineCount }
+
+    private func recountLines() {
+        guard let storage = textStorage, storage.length > 0 else {
+            cachedLineCount = 1
+            return
+        }
+        let ns = storage.string as NSString
+        var lines = 1
+        for index in 0..<ns.length where ns.character(at: index) == 0x0A { lines += 1 }
+        cachedLineCount = lines
+    }
+
+    private func updateGutterWidth() {
+        let newWidth: CGFloat
+        if showsLineNumbers {
+            let digits = max(2, String(lineCount).count)
+            let digitWidth = ("8" as NSString).size(withAttributes: [.font: lineNumberFont]).width
+            newWidth = ceil(digitWidth * CGFloat(digits)) + 20
+        } else {
+            newWidth = Theme.textInset
+        }
+        guard abs(newWidth - gutterWidth) > 0.5 else { return }
+        gutterWidth = newWidth
+        textContainerInset = NSSize(width: gutterWidth, height: textContainerInset.height)
+        // Changing the inset changes the width available to the text, so image
+        // attachments must be measured again or their lines keep the old height.
+        if let container = textContainer, (textStorage?.length ?? 0) > 0 {
+            layoutManager?.invalidateLayout(
+                forCharacterRange: NSRange(location: 0, length: textStorage!.length),
+                actualCharacterRange: nil
+            )
+            layoutManager?.ensureLayout(for: container)
+        }
+        needsDisplay = true
+    }
+
+    public override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard showsLineNumbers,
+              let layoutManager,
+              let container = textContainer,
+              let storage = textStorage,
+              storage.length > 0
+        else { return }
+
+        let ns = storage.string as NSString
+        let inset = textContainerInset
+
+        // Gutter fill and its hairline, in the same flat palette as the tab bar.
+        NSColor(white: 0.96, alpha: 1).setFill()
+        NSRect(x: 0, y: rect.minY, width: inset.width, height: rect.height).fill()
+        NSColor(white: 0.86, alpha: 1).setFill()
+        NSRect(x: inset.width - 1, y: rect.minY, width: 1, height: rect.height).fill()
+
+        let containerRect = rect.offsetBy(dx: -inset.width, dy: -inset.height)
+        let visibleGlyphs = layoutManager.glyphRange(forBoundingRect: containerRect, in: container)
+        guard visibleGlyphs.length > 0 else { return }
+
+        let firstChar = layoutManager.characterIndexForGlyph(at: visibleGlyphs.location)
+        var lineNumber = 1
+        if firstChar > 0 {
+            for index in 0..<min(firstChar, ns.length) where ns.character(at: index) == 0x0A {
+                lineNumber += 1
+            }
+        }
+
+        var glyphIndex = visibleGlyphs.location
+        let limit = NSMaxRange(visibleGlyphs)
+        while glyphIndex < limit {
+            var lineGlyphs = NSRange()
+            let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphs)
+            let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
+            let startsLine = charIndex == 0 || ns.character(at: charIndex - 1) == 0x0A
+
+            if startsLine {
+                let label = "\(lineNumber)" as NSString
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: lineNumberFont,
+                    .foregroundColor: NSColor(white: 0.55, alpha: 1),
+                ]
+                let size = label.size(withAttributes: attributes)
+                // Top-aligned, not centred: a line holding a tall image would
+                // otherwise have its number floating in the middle of the image.
+                let origin = NSPoint(
+                    x: inset.width - size.width - 8,
+                    y: fragment.minY + inset.height + 2
+                )
+                label.draw(at: origin, withAttributes: attributes)
+                lineNumber += 1
+            }
+
+            let next = NSMaxRange(lineGlyphs)
+            if next <= glyphIndex { break }
+            glyphIndex = next
+        }
+    }
+
 
     // MARK: - Note conversion
 
@@ -113,7 +307,9 @@ public final class EditorTextView: NSTextView {
             attributedString: BlockConversion.attributedString(from: note, attributes: baseAttributes)
         )
         storage.setAttributedString(attributed)
+        recountLines()
         wire(storage)
+        fitAttachmentsToWidth()
         setSelectedRange(NSRange(location: 0, length: 0))
     }
 
@@ -225,20 +421,64 @@ public final class EditorTextView: NSTextView {
         let attachment = BlotAttachment(hash: hash, width: width)
 
         let insertion = NSMutableAttributedString()
-        let caret = selectedRange()
         let ns = storage.string as NSString
-        if caret.location > 0, ns.character(at: caret.location - 1) != 0x0A {
+        var range = selectedRange()
+
+        // An auto-indented blank line holds only whitespace. Pasting onto it
+        // should put the image on that line, not keep a stray blank line above
+        // it, so the whitespace is part of the replaced range.
+        if range.length == 0, range.location > 0 {
+            var lineStart = 0
+            var lineEnd = 0
+            ns.getLineStart(
+                &lineStart,
+                end: &lineEnd,
+                contentsEnd: nil,
+                for: NSRange(location: min(range.location, ns.length), length: 0)
+            )
+            let prefix = ns.substring(with: NSRange(location: lineStart, length: range.location - lineStart))
+            if !prefix.isEmpty, prefix.allSatisfy({ $0 == "\t" || $0 == " " }) {
+                range = NSRange(location: lineStart, length: range.location - lineStart)
+            }
+        }
+
+        if range.location > 0, ns.character(at: range.location - 1) != 0x0A {
             insertion.append(NSAttributedString(string: "\n", attributes: baseAttributes))
         }
-        insertion.append(NSAttributedString(attachment: attachment))
-        insertion.append(NSAttributedString(string: "\n", attributes: baseAttributes))
+        let imageCharacter = NSMutableAttributedString(attachment: attachment)
+        imageCharacter.addAttributes(imageAttributes, range: NSRange(location: 0, length: imageCharacter.length))
+        insertion.append(imageCharacter)
+        insertion.append(NSAttributedString(string: "\n", attributes: imageAttributes))
 
-        guard shouldChangeText(in: caret, replacementString: insertion.string) else { return }
-        storage.replaceCharacters(in: caret, with: insertion)
+        // Wire the attachment before it enters the storage. The cell decides the
+        // glyph's size, and installing it after layout has run leaves the image
+        // zero-sized until some unrelated edit forces a relayout — which looks
+        // exactly like a paste that did nothing.
+        attachment.sizeSource = self
+        attachment.imageProvider = self
+        attachment.attachmentCell = ImageAttachmentCell(attachment: attachment)
+        if attachment.width == nil {
+            attachment.fitsWidth = true
+            let natural = editorDelegate?.editor(self, thumbnailFor: attachment.assetHash)?.size.width ?? availableWidth
+            attachment.resolvedWidth = max(40, min(natural, availableWidth))
+        }
+
+        guard shouldChangeText(in: range, replacementString: insertion.string) else { return }
+        storage.replaceCharacters(in: range, with: insertion)
         didChangeText()
         wire(storage)
-        setSelectedRange(NSRange(location: caret.location + insertion.length, length: 0))
+
+        let inserted = NSRange(location: range.location, length: insertion.length)
+        layoutManager?.invalidateLayout(forCharacterRange: inserted, actualCharacterRange: nil)
+        layoutManager?.invalidateDisplay(forCharacterRange: inserted)
+        if let container = textContainer {
+            layoutManager?.ensureLayout(for: container)
+        }
+        setSelectedRange(NSRange(location: range.location + insertion.length, length: 0))
         scrollRangeToVisible(selectedRange())
+
+        needsDisplay = true
+
     }
 
     // MARK: - Images
@@ -257,6 +497,7 @@ public final class EditorTextView: NSTextView {
                 attachment.attachmentCell = ImageAttachmentCell(attachment: attachment)
             }
         }
+        applyImageParagraphStyles(to: storage)
     }
 
     /// The attachment at `index`, or immediately before it. A click on the
@@ -337,6 +578,9 @@ public final class EditorTextView: NSTextView {
         textStorage?.edited(.editedAttributes, range: range, changeInLength: 0)
         layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
         layoutManager?.invalidateDisplay(forCharacterRange: range)
+        // Growing or shrinking an image moves everything below it, and the
+        // invalidated rect was computed from the old size, so repaint the view.
+        needsDisplay = true
         editorDelegate?.editorTextDidChange(self)
     }
 
@@ -387,7 +631,11 @@ public final class EditorTextView: NSTextView {
     /// without this "Larger" and the rest would act on whatever the caret
     /// happened to be near instead of the image that was clicked.
     private func focus(_ range: NSRange) {
-        setSelectedRange(NSRange(location: range.location, length: 0))
+        // Put the caret *after* the image, not before it. Clicking a picture
+        // then pressing Backspace should delete the picture; with the caret
+        // before it, Backspace deleted the newline in front of it and merged
+        // the picture into the previous line.
+        setSelectedRange(NSRange(location: NSMaxRange(range), length: 0))
     }
 
     public override func menu(for event: NSEvent) -> NSMenu? {
@@ -401,6 +649,9 @@ public final class EditorTextView: NSTextView {
     }
 
     private var isShowingImageMenu = false
+
+    /// Set while the pointer drags an image's edge to change its width.
+    private var resizeDrag: (attachment: BlotAttachment, startWidth: CGFloat, startX: CGFloat, range: NSRange)?
 
     func imageMenu() -> NSMenu {
         let menu = NSMenu()
@@ -440,6 +691,45 @@ public final class EditorTextView: NSTextView {
         showImageMenu(at: convert(event.locationInWindow, from: nil))
     }
 
+    public override func insertNewline(_ sender: Any?) {
+        guard !isReadOnly, let storage = textStorage else {
+            super.insertNewline(sender)
+            return
+        }
+
+        let caret = selectedRange()
+        let text = storage.string as NSString
+        let anchor = min(max(0, caret.location), max(0, text.length))
+        var lineStart = 0
+        var lineEnd = 0
+        text.getLineStart(
+            &lineStart,
+            end: &lineEnd,
+            contentsEnd: nil,
+            for: NSRange(location: anchor, length: 0)
+        )
+
+        var indentEnd = lineStart
+        while indentEnd < lineEnd {
+            let character = text.character(at: indentEnd)
+            if character == 0x09 || character == 0x20 {
+                indentEnd += 1
+            } else {
+                break
+            }
+        }
+
+        // A whitespace-only line must not carry its indent forward, otherwise
+        // pressing Return on an empty indented line would indent forever and
+        // there would be no way to get back out.
+        let lineHasContent = indentEnd < lineEnd
+        let indent = lineHasContent && indentEnd > lineStart
+            ? text.substring(with: NSRange(location: lineStart, length: indentEnd - lineStart))
+            : ""
+
+        insertText("\n" + indent, replacementRange: caret)
+    }
+
     public override func mouseDown(with event: NSEvent) {
         // Control-click is the other way a context menu opens on macOS; it
         // arrives as a left mouse down with the control modifier.
@@ -448,24 +738,64 @@ public final class EditorTextView: NSTextView {
             showImageMenu(at: convert(event.locationInWindow, from: nil))
             return
         }
-        if event.clickCount == 2 {
-            // `characterIndexForInsertion(at:)` takes view coordinates, so the
-            // point must not have the text container inset subtracted.
-            let point = convert(event.locationInWindow, from: nil)
-            let index = characterIndexForInsertion(at: point)
-            if let attachment = attachment(at: index) {
-                editorDelegate?.editor(self, requestZoom: attachment.assetHash)
+
+        if let hit = attachmentHit(for: event) {
+            if event.clickCount == 2 {
+                editorDelegate?.editor(self, requestZoom: hit.attachment.assetHash)
                 return
             }
+            // Clicking an image selects it and arms a horizontal resize: drag
+            // left or right to change its width. This is the interaction people
+            // expect from a pasted picture, and it keeps the caret on the image
+            // so ⌥⌘↑/↓ and the context menu still work.
+            focus(hit.range)
+            let currentWidth = CGFloat(
+                hit.attachment.resolvedWidth
+                    ?? hit.attachment.width
+                    ?? Double(ImageAttachmentCell(attachment: hit.attachment).cellSize().width)
+            )
+            resizeDrag = (hit.attachment, currentWidth, event.locationInWindow.x, hit.range)
+            NSCursor.resizeLeftRight.set()
+            return
         }
+
         super.mouseDown(with: event)
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let drag = resizeDrag else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let width = max(40, drag.startWidth + (event.locationInWindow.x - drag.startX))
+        drag.attachment.width = Double(width)
+        drag.attachment.fitsWidth = false
+        drag.attachment.resolvedWidth = nil
+        relayoutAttachment(drag.range)
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        guard let drag = resizeDrag else {
+            super.mouseUp(with: event)
+            return
+        }
+        resizeDrag = nil
+        NSCursor.iBeam.set()
+        relayoutAttachment(drag.range)
     }
 
     // MARK: - Change notification
 
     public override func didChangeText() {
         super.didChangeText()
+        recountLines()
+        let neededDigits = max(2, String(lineCount).count)
+        let currentDigits = Int((gutterWidth - 20) / max(1, ("8" as NSString).size(withAttributes: [.font: lineNumberFont]).width))
+        if showsLineNumbers, neededDigits != currentDigits {
+            updateGutterWidth()
+        }
         editorDelegate?.editorTextDidChange(self)
+        onSelectionChange?()
     }
 }
 

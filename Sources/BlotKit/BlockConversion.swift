@@ -14,6 +14,13 @@ public final class BlotAttachment: NSTextAttachment {
     /// an extension.
     public let assetHash: String
     public var width: Double?
+    /// True while the image should follow the text column width. Cleared when
+    /// the user resizes it by hand, so a manual size survives window resizes.
+    public var fitsWidth: Bool = false
+    /// Width computed at runtime for a fit-to-width image, in points. Never
+    /// persisted: the note keeps `width == nil` meaning "fit the column", and
+    /// this is what layout and drawing both read so they cannot disagree.
+    public var resolvedWidth: CGFloat?
     /// Supplies the text container width so the cell can fit images to it.
     public weak var sizeSource: ImageSizing?
     /// Supplies thumbnails for drawing and the full bitmap for the overlay.
@@ -48,6 +55,7 @@ public enum BlockConversion {
                 result.append(NSAttributedString(string: value, attributes: attributes))
             case .image(let hash, let width):
                 let attachment = BlotAttachment(hash: hash, width: width)
+                attachment.fitsWidth = (width == nil)
                 let character = NSMutableAttributedString(attachment: attachment)
                 result.append(character)
             }

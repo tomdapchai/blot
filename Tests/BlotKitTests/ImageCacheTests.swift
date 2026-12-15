@@ -33,10 +33,10 @@ final class ImageCacheTests {
 
         let cache = ImageCache(packageURL: packageURL)
         let thumbnail = try #require(cache.thumbnail(hash: hash))
-        #expect(max(thumbnail.size.width, thumbnail.size.height) <= 1600)
+        #expect(max(thumbnail.size.width, thumbnail.size.height) <= Assets.maxPixelDimension)
 
         let full = try #require(cache.fullImage(hash: hash))
-        #expect(max(full.size.width, full.size.height) > 1600)
+        #expect(max(full.size.width, full.size.height) > Assets.maxPixelDimension)
     }
 
     @Test func MissingHashReturnsNil() {

@@ -21,53 +21,62 @@ final class AssetsTests {
         #expect(Assets.fileName(for: "abc") == "abc.png")
     }
 
-    @Test func DownscaleLeavesSmallPNGAlone() throws {
+    @Test func FileNameKeepsRequestedExtension() {
+        #expect(Assets.fileName(for: "abc", fileExtension: "heic") == "abc.heic")
+    }
+
+    @Test func RecognisesAssetContainersFromBytes() throws {
+        let png = try TestImages.solid(width: 10, height: 10)
+        #expect(Assets.fileExtension(for: png) == "png")
+        let jpeg = try TestImages.rotated(width: 10, height: 10, orientation: 1)
+        #expect(Assets.fileExtension(for: jpeg) == "jpg")
+        let noisy = try TestImages.gradient(width: 800, height: 600)
+        let compressed = try ImageCompression.compress(noisy)
+        #expect(Assets.fileExtension(for: compressed) == "heic")
+        #expect(compressed.count < noisy.count)
+    }
+
+    @Test func CompressionKeepsTinySimplePNGWhenCompressedWouldBeLarger() throws {
         let png = try TestImages.solid(width: 100, height: 50)
-        switch try ImageDownscale.fit(png, maxDimension: 4000) {
-        case .unchanged(let data):
-            #expect(data == png)
-        case .scaled:
-            Issue.record("small image should not be scaled")
-        }
+        let result = try ImageCompression.compress(png, maxDimension: 2048)
+        #expect(result == png)
     }
 
-    @Test func DownscaleShrinksLargePNGPreservingAspect() throws {
+    @Test func CompressionShrinksLargeImagePreservingAspect() throws {
         let png = try TestImages.solid(width: 5000, height: 2500)
-        switch try ImageDownscale.fit(png, maxDimension: 4000) {
-        case .unchanged:
-            Issue.record("large image should be scaled")
-        case .scaled(let data, let width, let height):
-            #expect(width == 4000)
-            #expect(height == 2000)
-            #expect(!(data.isEmpty))
-        }
-    }
-
-    @Test func DownscaledPNGReallyIsFourThousandPixelsWide() throws {
-        let png = try TestImages.solid(width: 5000, height: 2500)
-        guard case .scaled(let data, _, _) = try ImageDownscale.fit(png, maxDimension: 4000) else {
-            Issue.record("expected a scaled result")
-            return
-        }
+        let data = try ImageCompression.compress(png, maxDimension: 2048)
         let rep = try #require(NSBitmapImageRep(data: data))
-        #expect(rep.pixelsWide == 4000)
-        #expect(rep.pixelsHigh == 2000)
+        #expect(rep.pixelsWide == 2048)
+        #expect(rep.pixelsHigh == 1024)
+        #expect(data.count < png.count)
     }
 
-    @Test func ReportedDimensionsMatchTheRotatedThumbnail() throws {
-        // A rotated source is the case that separates "reported the dimensions we computed
-        // from the stored pixels" from "reported the thumbnail ImageIO actually produced".
-        // Orientation 6 transposes it, so the stored 5000x2500 becomes 2000x4000 on disk.
+    @Test func CompressionReportsRotatedDimensions() throws {
+        // Orientation 6 transposes the stored 5000x2500; compression applies the
+        // rotation before capping the longest side at 2048.
         let jpeg = try TestImages.rotated(width: 5000, height: 2500, orientation: 6)
-        guard case .scaled(let data, let width, let height) = try ImageDownscale.fit(jpeg, maxDimension: 4000) else {
-            Issue.record("expected a scaled result")
-            return
-        }
+        let data = try ImageCompression.compress(jpeg, maxDimension: 2048)
         let rep = try #require(NSBitmapImageRep(data: data))
-        #expect(width == rep.pixelsWide)
-        #expect(height == rep.pixelsHigh)
-        #expect(rep.pixelsWide == 2000)
-        #expect(rep.pixelsHigh == 4000)
+        #expect(rep.pixelsWide == 1024)
+        #expect(rep.pixelsHigh == 2048)
+    }
+
+    @Test func CompressionPreservesTransparency() throws {
+        let transparent = try TestImages.transparentHalf(width: 300, height: 300)
+        let data = try ImageCompression.compress(transparent, maxDimension: 2048)
+        let rep = try #require(NSBitmapImageRep(data: data))
+        #expect(rep.pixelsWide == 300)
+        #expect(rep.hasAlpha)
+        let left = try #require(rep.colorAt(x: 50, y: 150))
+        let right = try #require(rep.colorAt(x: 250, y: 150))
+        #expect(left.alphaComponent > 0.9)
+        #expect(right.alphaComponent < 0.1)
+    }
+
+    @Test func CompressionRejectsNonImageData() {
+        #expect(throws: ImageCompressionError.self) {
+            try ImageCompression.compress(Data("not an image".utf8))
+        }
     }
 }
 
@@ -88,6 +97,37 @@ enum TestImages {
         CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
         try #require(CGImageDestinationFinalize(destination))
         return output as Data
+    }
+
+    static func gradient(width: Int, height: Int) throws -> Data {
+        let rep = bitmap(width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        for x in stride(from: 0, to: width, by: 4) {
+            for y in stride(from: 0, to: height, by: 4) {
+                NSColor(
+                    calibratedRed: CGFloat(x % 251) / 251,
+                    green: CGFloat(y % 241) / 241,
+                    blue: CGFloat((x + y) % 239) / 239,
+                    alpha: 1
+                ).setFill()
+                NSRect(x: x, y: y, width: 4, height: 4).fill()
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])!
+    }
+
+    static func transparentHalf(width: Int, height: Int) throws -> Data {
+        let rep = bitmap(width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        NSColor.red.setFill()
+        NSRect(x: 0, y: 0, width: width / 2, height: height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])!
     }
 
     private static func bitmap(width: Int, height: Int) -> NSBitmapImageRep {

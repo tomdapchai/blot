@@ -63,7 +63,7 @@ final class TabControllerTests {
         #expect(reloaded.imageHashes == [hash])
         let data = try tab.package.assetData(hash: hash)
         let size = ImageDownscaleResultSize.measure(data)
-        #expect(max(size.0, size.1) == 4000)
+        #expect(max(size.0, size.1) == 2048)
     }
 
     /// The real gesture: paste an image and, without waiting for the autosave
