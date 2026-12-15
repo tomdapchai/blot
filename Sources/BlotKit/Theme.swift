@@ -55,15 +55,15 @@ public enum Theme {
     }
 
     public static func statusBarBackgroundColor() -> NSColor {
-        adaptive(light: NSColor(white: 0.96, alpha: 1), dark: NSColor(white: 0.155, alpha: 1))
+        NSColor(white: 0.19, alpha: 1)
     }
 
     public static func statusBarSeparatorColor() -> NSColor {
-        adaptive(light: NSColor(white: 0.86, alpha: 1), dark: NSColor(white: 0.25, alpha: 1))
+        NSColor(white: 0.30, alpha: 1)
     }
 
     public static func statusBarTextColor() -> NSColor {
-        adaptive(light: NSColor(white: 0.35, alpha: 1), dark: NSColor(white: 0.72, alpha: 1))
+        NSColor(white: 0.82, alpha: 1)
     }
 
     /// Subtle band behind the visual line holding the caret, as a typing aid.
