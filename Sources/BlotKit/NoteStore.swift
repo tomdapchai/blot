@@ -19,9 +19,24 @@ public final class NoteStore {
     public func createUntitled() throws -> NotePackage {
         try ensureFolder()
 
-        var index = 1
+        // Drafts are numbered like NotepadNext's "New 1", "New 2", … Continue
+        // after the highest existing New number so imported/gap numbers are
+        // never reused unexpectedly.
+        var highest = 0
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: folderURL.path)) ?? []
+        for name in existing {
+            guard name.hasSuffix(".note") else { continue }
+            let base = (name as NSString).deletingPathExtension
+            if base == "New" {
+                highest = max(highest, 1)
+            } else if base.hasPrefix("New "), let number = Int(base.dropFirst(4)) {
+                highest = max(highest, number)
+            }
+        }
+
+        var index = highest + 1
         while true {
-            let name = index == 1 ? "Untitled" : "Untitled \(index)"
+            let name = "New \(index)"
             let url = folderURL.appendingPathComponent("\(name).note")
 
             do {

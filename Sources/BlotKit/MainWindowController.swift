@@ -7,7 +7,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     private let session = Session()
     var tabs: [TabController] = []
     var currentIndex = 0
-    var closedTabURLs: [URL] = []
+    var closedTabURLs: [(url: URL, isUntitled: Bool)] = []
     var preferencesController: PreferencesWindowController?
 
     fileprivate let tabStrip = TabStripView()
@@ -270,8 +270,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
                 return
             }
             placeholder.teardown()
-            // Same rule as closing a tab: only an empty `Untitled…` note is
-            // removed from disk. A named note or one with text is never deleted.
+            // Same rule as closing a tab: only an empty draft note is removed
+            // from disk. A named note or one with text is never deleted.
             if placeholder.isUntitled, packageIsEmpty(placeholder.package) {
                 try? FileManager.default.removeItem(at: placeholder.package.url)
             }
@@ -325,7 +325,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         if isDisposable, packageIsEmpty(tab.package) {
             try? FileManager.default.removeItem(at: tab.package.url)
         } else {
-            closedTabURLs.append(tab.package.url)
+            closedTabURLs.append((tab.package.url, tab.isUntitled))
         }
 
         if let replacement {
@@ -619,9 +619,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         preferencesController?.window?.makeKeyAndOrderFront(nil)
     }
 
-    /// True when `url` is an auto-created note in the app's own notes folder
-    /// whose name still starts with "Untitled". Used for old sessions that
-    /// predate the persisted `isUntitled` flag.
+    /// True for legacy sessions that predate the persisted `isUntitled` flag:
+    /// old Blot drafts lived in the notes folder and were named "Untitled…".
     private func looksUntitled(_ url: URL) -> Bool {
         let parent = url.deletingLastPathComponent().standardizedFileURL
         let folder = store.folderURL.standardizedFileURL
@@ -749,9 +748,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     }
 
     @objc public func reopenClosedTab(_ sender: Any?) {
-        while let url = closedTabURLs.popLast() {
-            guard let package = try? store.open(url: url) else { continue }
-            let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+        while let entry = closedTabURLs.popLast() {
+            guard let package = try? store.open(url: entry.url) else { continue }
+            let tab = TabController(
+                package: package,
+                fontSize: Preferences.shared.fontSize,
+                readOnly: false,
+                isUntitled: entry.isUntitled
+            )
             tab.load()
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
             tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }

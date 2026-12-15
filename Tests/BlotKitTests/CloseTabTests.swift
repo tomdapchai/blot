@@ -43,12 +43,12 @@ final class CloseTabTests {
         // note is the only tab and the close takes the last-tab path.
         controller.tabs.forEach { $0.teardown() }
 
-        let package = try makeUnreadableNote(named: "Untitled 2")
+        let package = try makeUnreadableNote(named: "New 1")
         let tab = TabController(package: package, fontSize: 13, readOnly: false)
         tab.load()
         #expect(tab.readOnly, "an unreadable note opens read-only")
         #expect(tab.textView.string.isEmpty, "and it looks empty")
-        #expect(tab.title.hasPrefix("Untitled"), "with an untitled name")
+        #expect(tab.title.hasPrefix("New"), "with a draft name")
 
         controller.tabs = [tab]
         controller.currentIndex = 0
@@ -57,7 +57,7 @@ final class CloseTabTests {
         #expect(FileManager.default.fileExists(atPath: package.url.path),
                 "the only copy of an unreadable note is not deleted")
         #expect(controller.tabs.count == 1, "the window still has a tab")
-        #expect(controller.tabs.first?.title != "Untitled 2", "and it is not the closed note")
+        #expect(controller.tabs.first?.title != "New 1", "and it is not the closed note")
     }
 
     @Test func CloseRefusesWhenSaveFails() throws {
@@ -170,13 +170,13 @@ final class CloseTabTests {
         let package = controller.tabs[0].package
         #expect(!controller.tabs[0].readOnly)
         #expect(controller.tabs[0].textView.string.isEmpty)
-        #expect(packageNames() == ["Untitled.note"])
+        #expect(packageNames() == ["New 1.note"])
 
         controller.closeCurrentTab()
 
         #expect(!FileManager.default.fileExists(atPath: package.url.path),
-                "an empty writable untitled note is removed with its tab")
-        #expect(packageNames() == ["Untitled 2.note"], "only its replacement is left")
+                "an empty writable draft note is removed with its tab")
+        #expect(packageNames() == ["New 2.note"], "only its replacement is left")
         #expect(controller.tabs.count == 1)
     }
 }

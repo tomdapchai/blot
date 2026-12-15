@@ -29,9 +29,9 @@ final class NoteStoreTests {
         let first = try store.createUntitled()
         let second = try store.createUntitled()
         let third = try store.createUntitled()
-        #expect(first.name == "Untitled")
-        #expect(second.name == "Untitled 2")
-        #expect(third.name == "Untitled 3")
+        #expect(first.name == "New 1")
+        #expect(second.name == "New 2")
+        #expect(third.name == "New 3")
     }
 
     @Test func CreateUntitledWritesAnEmptyReadableNote() throws {

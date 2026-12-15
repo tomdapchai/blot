@@ -23,11 +23,11 @@ final class SaveTests {
         let controller = MainWindowController(store: store)
         let tab = controller.tabs[0]
         #expect(tab.isUntitled)
-        #expect(tab.displayTitle == "Untitled *")
+        #expect(tab.displayTitle == "New 1 *")
         let oldURL = tab.package.url
         tab.textView.insertText("saved text", replacementRange: NSRange(location: 0, length: 0))
         #expect(tab.isDirty)
-        #expect(tab.displayTitle == "Untitled *")
+        #expect(tab.displayTitle == "New 1 *")
 
         let destination = root.appendingPathComponent("My Note.note")
         #expect(controller.saveTab(tab, to: destination))
