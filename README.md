@@ -42,6 +42,26 @@ On first launch Blot creates its notes folder at `~/Library/Application Support/
 
 The suite uses Swift Testing (`import Testing`) because Command Line Tools does not ship XCTest. It covers the note format, asset compression, autosave, completion, images, tabs, Save/Save As, session restore, appearance, scrolling, and editor behavior.
 
+
+## Releases and DMG packaging
+
+Build a drag-to-install disk image with an Applications shortcut:
+
+```sh
+./make-dmg.sh
+# -> dist/Blot-0.1.0-arm64.dmg   (or -universal.dmg with UNIVERSAL=1)
+```
+
+Open the `.dmg`, drag **Blot** into **Applications**, and launch it. On another Mac, ad-hoc signed builds may need a right-click → **Open** the first time (Gatekeeper). With an Apple Developer ID certificate, sign and notarize in one step:
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+NOTARY_PROFILE=blot-notary \
+./make-dmg.sh
+```
+
+Pushing a version tag (for example `git tag v0.1.0 && git push origin v0.1.0`) runs the GitHub Actions **Release** workflow, builds a universal arm64 + x86_64 DMG on a macOS runner, and attaches it to the GitHub Release. `workflow_dispatch` can also trigger a build manually.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
