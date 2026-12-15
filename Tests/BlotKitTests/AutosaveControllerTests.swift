@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import BlotKit
 
@@ -71,7 +72,13 @@ final class AutosaveControllerTests {
         let controller = AutosaveController(debounce: 100, periodic: 0.1) { count += 1; return true }
         controller.markDirty()
 
-        try? await Task.sleep(for: .milliseconds(350))
+        // Wait for the periodic timer rather than a fixed slice: the whole
+        // suite shares one main run loop, so under load the timer can be
+        // delayed past a tight deadline.
+        let deadline = Date().addingTimeInterval(2)
+        while count == 0, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
         #expect(count >= 1)
         #expect(controller.isDirty == false)
     }

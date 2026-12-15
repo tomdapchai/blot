@@ -9,7 +9,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     var closedTabURLs: [URL] = []
     var preferencesController: PreferencesWindowController?
 
-    private let tabStrip = TabStripView()
+    fileprivate let tabStrip = TabStripView()
     private let container = AppearanceReportingView()
     private let statusBar = StatusBarView()
     private let banner = BannerView()
@@ -22,7 +22,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window: NSWindow = harness
             ? CaptureWindow(contentRect: frame, styleMask: mask, backing: .buffered, defer: false)
-            : NSWindow(contentRect: frame, styleMask: mask, backing: .buffered, defer: false)
+            : BlotWindow(contentRect: frame, styleMask: mask, backing: .buffered, defer: false)
         window.animationBehavior = .none
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -141,8 +141,24 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         tabStrip.needsDisplay = true
     }
 
+    /// Gives the window the active tab's own undo manager, so Undo/Redo
+    /// (which AppKit routes through the window) only ever touch the current
+    /// tab and never actions left behind by a closed or renamed tab.
+    public func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
+        currentTab?.textView.customUndoManager
+    }
+
     public func windowDidResize(_ notification: Notification) {
         sizeTabStrip()
+        for tab in tabs {
+            tab.dismissCompletion()
+        }
+    }
+
+    public func windowDidMove(_ notification: Notification) {
+        for tab in tabs {
+            tab.dismissCompletion()
+        }
     }
 
     private func restoreSession() {
@@ -163,6 +179,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             let loaded = tab.load()
             tab.restore(state: tabState)
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
+            tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
             tab.onSaveError = { [weak self] message in self?.showBanner(message) }
             tabs.append(tab)
             if savedIndex == state.selectedIndex {
@@ -239,6 +256,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
         tab.load()
         tab.onTextChange = { [weak self] in self?.refreshTitles() }
+        tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
         tab.onSaveError = { [weak self] message in self?.showBanner(message) }
 
         if let placeholder {
@@ -437,6 +455,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         alert.window.appearance = AppDelegate.storedAppearance()
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
+        alert.layout()
+        alert.window.makeFirstResponder(field)
+        field.selectText(nil)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -486,6 +507,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             replacement.load()
             replacement.restore(state: state)
             replacement.onTextChange = { [weak self] in self?.refreshTitles() }
+            replacement.onStatusChange = { [weak self] in self?.refreshStatusBar() }
             replacement.onSaveError = { [weak self] message in self?.showBanner(message) }
             tabs[index] = replacement
             selectTab(at: index)
@@ -526,6 +548,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     }
 
     public func windowDidResignKey(_ notification: Notification) {
+        for tab in tabs {
+            tab.dismissCompletion()
+        }
         flushAll()
     }
 
@@ -538,6 +563,37 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             onAppearanceChange?()
+        }
+    }
+
+    /// The main window. AppKit normally zooms on a titlebar double-click before
+    /// the click reaches a view, so a double-click on a tab (which opens the
+    /// rename dialog) also zoomed the window. Suppress the automatic zoom when
+    /// the double-click lands on a tab, close button, or the new-tab button;
+    /// the empty header keeps the standard titlebar behaviour.
+    final class BlotWindow: NSWindow {
+        private var suppressZoom = false
+
+        func suppressZoomForCurrentEvent() {
+            suppressZoom = true
+        }
+
+        override func sendEvent(_ event: NSEvent) {
+            if event.type == .leftMouseDown {
+                let onTab = event.clickCount == 2
+                    && (windowController as? MainWindowController)?
+                        .tabStrip.isTabControlPoint(inWindow: event.locationInWindow) == true
+                suppressZoom = onTab
+            }
+            super.sendEvent(event)
+        }
+
+        override func performZoom(_ sender: Any?) {
+            if suppressZoom {
+                suppressZoom = false
+                return
+            }
+            super.performZoom(sender)
         }
     }
 
@@ -606,6 +662,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             tab.load()
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
             tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
+            tab.onSaveError = { [weak self] message in self?.showBanner(message) }
             tabs.append(tab)
             currentIndex = tabs.count - 1
             showCurrentTab()

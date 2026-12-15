@@ -10,6 +10,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     private let cache: ImageCache
     private var autosave: AutosaveController?
     private var completion: CompletionController?
+    private var scrollObserver: NSObjectProtocol?
     private var loadedNote: Note = Note(blocks: [])
     /// Set by `editor(_:storeImage:)` when an asset has just been written. The
     /// note cannot be saved yet: the editor inserts the attachment *after* the
@@ -45,7 +46,9 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
 
+        textView.customUndoManager = UndoManager()
         textView.onSelectionChange = { [weak self] in self?.onStatusChange?() }
+        textView.onUserInteraction = { [weak self] in self?.completion?.dismiss() }
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -54,6 +57,16 @@ public final class TabController: NSObject, EditorTextViewDelegate {
 
         autosave = AutosaveController { [weak self] in self?.saveNow() ?? true }
         completion = CompletionController(textView: textView)
+        // Any scroll (wheel, scroller, find jump) moves the caret away from
+        // the popup's pinned screen rect; dismissing avoids a stale list.
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: nil
+        ) { [weak self] _ in
+            self?.completion?.dismiss()
+        }
         applyPreferences()
     }
 
@@ -177,6 +190,11 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     public func teardown() {
         autosave?.stop()
         completion?.dismiss()
+        if let observer = scrollObserver {
+            NotificationCenter.default.removeObserver(observer)
+            scrollObserver = nil
+        }
+        textView.clearUndo()
     }
 
     public func captureState() -> TabState {

@@ -49,6 +49,39 @@ final class EditorBasicsTests {
         #expect(rect.width > 0)
     }
 
+    @Test func PerTabUndoManagerRevertsOnlyItsOwnTab() {
+        func makeUndoEditor() -> EditorTextView {
+            let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+            editor.customUndoManager = UndoManager()
+            editor.customUndoManager?.groupsByEvent = false
+            return editor
+        }
+        let a = makeUndoEditor()
+        let b = makeUndoEditor()
+        a.undoManager?.beginUndoGrouping()
+        a.insertText("aaa", replacementRange: NSRange(location: 0, length: 0))
+        a.undoManager?.endUndoGrouping()
+        b.undoManager?.beginUndoGrouping()
+        b.insertText("bbb", replacementRange: NSRange(location: 0, length: 0))
+        b.undoManager?.endUndoGrouping()
+        b.undoManager?.undo()
+        #expect(a.string == "aaa")
+        #expect(b.string == "")
+    }
+
+    @Test func TabStripKeepsSelectedTabVisibleWhenOverflowing() {
+        let strip = TabStripView(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
+        let titles = (1...30).map { "Note \($0)" }
+        strip.update(titles: titles, selectedIndex: 29)
+        let selected = strip.tabRect(29)
+        #expect(selected.minX >= 0)
+        #expect(selected.maxX <= strip.bounds.width - 28 + 0.5)
+        strip.update(titles: titles, selectedIndex: 0)
+        let first = strip.tabRect(0)
+        #expect(first.minX >= -0.5)
+        #expect(first.maxX <= strip.bounds.width - 28 + 0.5)
+    }
+
     @Test func ScrollWheelAppliesSpeedMultiplier() throws {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
         let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 4000))

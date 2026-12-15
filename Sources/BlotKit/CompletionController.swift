@@ -127,8 +127,20 @@ public final class CompletionController: NSObject {
             actualRange: nil
         )
         let height = CGFloat(min(items.count, 8)) * 20 + 4
-        let origin = NSPoint(x: caretRect.minX, y: caretRect.minY - height)
-        panel.setFrame(NSRect(x: origin.x, y: origin.y, width: 220, height: height), display: true)
+        let size = NSSize(width: 220, height: height)
+        var origin = NSPoint(x: caretRect.minX, y: caretRect.minY - height)
+        // Keep the popup on screen: flip it above the caret when there is not
+        // enough room below (e.g. typing on the last line at the bottom edge),
+        // and clamp horizontally so the list never hangs off the display.
+        if let visible = (textView.window?.screen ?? NSScreen.main)?.visibleFrame {
+            if origin.y < visible.minY + 6 {
+                origin.y = caretRect.maxY + 2
+            }
+            origin.x = min(max(origin.x, visible.minX + 6), visible.maxX - size.width - 6)
+            origin.y = min(max(origin.y, visible.minY + 6), visible.maxY - size.height - 6)
+        }
+        panel.appearance = textView.window?.appearance
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
         if panel.parent == nil {
             textView.window?.addChildWindow(panel, ordered: .above)
         }
@@ -187,6 +199,11 @@ public final class CompletionController: NSObject {
     public func handle(_ event: NSEvent) -> Bool {
         guard isVisible, !textView.hasMarkedText() else { return false }
         guard !items.isEmpty else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command) {
+            dismiss()
+            return false
+        }
         // `NSEvent.SpecialKey` ships no `escape` member, so the key is matched
         // by its scalar value and by the physical key code.
         if event.keyCode == 53 || event.specialKey == NSEvent.SpecialKey(rawValue: 0x1B) {
@@ -203,7 +220,16 @@ public final class CompletionController: NSObject {
         case .some(.upArrow):
             moveSelection(by: -1)
             return true
+        case .some(.home), .some(.end), .some(.pageUp), .some(.pageDown),
+             .some(.leftArrow), .some(.rightArrow):
+            // Navigation keys that move the caret elsewhere: the popup no
+            // longer belongs to the caret, so let them through and dismiss.
+            dismiss()
+            return false
         default:
+            if flags.contains(.option) || flags.contains(.control) {
+                dismiss()
+            }
             return false
         }
     }

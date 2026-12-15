@@ -28,6 +28,24 @@ public final class EditorTextView: NSTextView {
     /// show the current line and column.
     public var onSelectionChange: (() -> Void)?
 
+    /// Called on user interactions that bypass text changes (mouse clicks,
+    /// right-clicks) so transient popups such as the completion list can
+    /// dismiss themselves.
+    public var onUserInteraction: (() -> Void)?
+
+    /// A per-tab undo manager. Sharing the window's undo manager across tabs
+    /// lets Undo revert an edit from another tab, and — after renaming a tab
+    /// swaps its text view — leaves undo actions pointing at a removed view.
+    public var customUndoManager: UndoManager?
+
+    public override var undoManager: UndoManager? {
+        customUndoManager ?? super.undoManager
+    }
+
+    public func clearUndo() {
+        undoManager?.removeAllActions()
+    }
+
     /// Line numbers in a gutter to the left of the text, like NotepadNext.
     public var showsLineNumbers = true {
         didSet {
@@ -392,6 +410,7 @@ public final class EditorTextView: NSTextView {
         wire(storage)
         fitAttachmentsToWidth()
         setSelectedRange(NSRange(location: 0, length: 0))
+        clearUndo()
         updateCurrentLineHighlight()
     }
 
@@ -806,6 +825,7 @@ public final class EditorTextView: NSTextView {
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        onUserInteraction?()
         guard let hit = attachmentHit(for: event) else {
             super.rightMouseDown(with: event)
             return
@@ -854,6 +874,7 @@ public final class EditorTextView: NSTextView {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        onUserInteraction?()
         // Control-click is the other way a context menu opens on macOS; it
         // arrives as a left mouse down with the control modifier.
         if event.modifierFlags.contains(.control), let hit = attachmentHit(for: event) {
