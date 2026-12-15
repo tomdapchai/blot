@@ -228,6 +228,12 @@ public final class TabStripView: NSView {
         path.move(to: NSPoint(x: plus.midX, y: plus.midY - 5))
         path.line(to: NSPoint(x: plus.midX, y: plus.midY + 5))
         path.stroke()
+
+        // Hairline between the tab panel and the editor page. It runs across
+        // the whole strip, including under the active tab, so the two sections
+        // are visibly separate in both themes.
+        palette.separator.setFill()
+        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 
     public override func mouseDown(with event: NSEvent) {
