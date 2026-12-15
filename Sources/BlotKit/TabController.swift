@@ -67,6 +67,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         scrollView.backgroundColor = Theme.backgroundColor()
 
         autosave = AutosaveController { [weak self] in self?.saveNow() ?? true }
+        autosave?.onDirtyChange = { [weak self] _ in self?.onTextChange?() }
         completion = CompletionController(textView: textView)
         // Any scroll (wheel, scroller, find jump) moves the caret away from
         // the popup's pinned screen rect; dismissing avoids a stale list.
@@ -127,6 +128,16 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     }
 
     public var title: String { package.name }
+
+    /// True while edits have not yet reached disk (or a save failed).
+    public var isDirty: Bool { autosave?.isDirty ?? false }
+
+    /// The tab label: `*` marks a note whose latest changes are not saved, and
+    /// an untitled note always carries it because it has no chosen destination
+    /// yet (the same distinction NotepadNext draws with its red/blue icon).
+    public var displayTitle: String {
+        (isDirty || isUntitled) ? "\(title) *" : title
+    }
 
     public var fontSize: CGFloat {
         get { textView.fontSize }
@@ -216,6 +227,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
             scrollObserver = nil
         }
         textView.clearUndo()
+        textView.stopScrollAnimation()
     }
 
     public func captureState() -> TabState {

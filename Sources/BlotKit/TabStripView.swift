@@ -21,6 +21,7 @@ public final class TabStripView: NSView {
     public override var isFlipped: Bool { true }
 
     public func update(titles: [String], selectedIndex: Int) {
+        guard self.titles != titles || self.selectedIndex != selectedIndex else { return }
         self.titles = titles
         self.selectedIndex = selectedIndex
         revealSelectedTab()

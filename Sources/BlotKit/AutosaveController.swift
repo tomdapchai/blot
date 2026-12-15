@@ -17,6 +17,10 @@ public final class AutosaveController {
 
     public private(set) var isDirty = false
 
+    /// Called when `isDirty` flips, so tabs can show or clear their unsaved
+    /// marker the moment a write succeeds or a new edit arrives.
+    public var onDirtyChange: ((Bool) -> Void)?
+
     public init(debounce: TimeInterval = 0.8, periodic: TimeInterval = 5, save: @escaping () -> Bool) {
         self.debounce = debounce
         self.save = save
@@ -34,7 +38,7 @@ public final class AutosaveController {
     public func markDirty() {
         assertMainThread()
         guard !stopped else { return }
-        isDirty = true
+        setDirty(true)
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.stopped, self.isDirty else { return }
@@ -68,7 +72,13 @@ public final class AutosaveController {
         // A failed write must not lose the fact that the note is unsaved: staying
         // dirty is what makes the periodic timer try again.
         let wrote = save()
-        isDirty = !wrote
+        setDirty(!wrote)
+    }
+
+    private func setDirty(_ value: Bool) {
+        guard isDirty != value else { return }
+        isDirty = value
+        onDirtyChange?(value)
     }
 
     private func assertMainThread(_ function: StaticString = #function) {

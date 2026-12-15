@@ -436,11 +436,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     }
 
     private func refreshTitles() {
-        tabStrip.update(titles: tabs.map(\.title), selectedIndex: currentIndex)
+        tabStrip.update(titles: tabs.map(\.displayTitle), selectedIndex: currentIndex)
     }
 
     private func updateWindowTitleForBanner() {
-        window?.title = tabs.indices.contains(currentIndex) ? tabs[currentIndex].title : "Blot"
+        window?.title = tabs.indices.contains(currentIndex) ? tabs[currentIndex].displayTitle : "Blot"
     }
 
     public func showBanner(_ message: String) {
@@ -653,7 +653,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         if tab.isUntitled {
             saveCurrentTabAs(sender)
         } else {
-            _ = tab.saveNow()
+            _ = tab.flush()
         }
     }
 

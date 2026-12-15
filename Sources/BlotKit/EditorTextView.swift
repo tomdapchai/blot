@@ -215,6 +215,7 @@ public final class EditorTextView: NSTextView {
         stillSelecting stillSelectingFlag: Bool
     ) {
         super.setSelectedRange(charRange, affinity: affinity, stillSelecting: stillSelectingFlag)
+        stopScrollAnimation()
         updateCurrentLineHighlight()
         onSelectionChange?()
     }
@@ -691,6 +692,28 @@ public final class EditorTextView: NSTextView {
     /// so moving the slider in Preferences takes effect without reopening tabs.
     var scrollSpeedOverride: CGFloat?
 
+    private var scrollAnimationTimer: Timer?
+    private var scrollTarget: NSPoint?
+
+    deinit {
+        scrollAnimationTimer?.invalidate()
+    }
+
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            stopScrollAnimation()
+        }
+    }
+
+    /// Stops an in-flight eased scroll. Called on tab teardown and when the
+    /// caret is moved programmatically so the ease never fights other scrolling.
+    func stopScrollAnimation() {
+        scrollAnimationTimer?.invalidate()
+        scrollAnimationTimer = nil
+        scrollTarget = nil
+    }
+
     public override func scrollWheel(with event: NSEvent) {
         let speed = scrollSpeedOverride ?? CGFloat(Preferences.shared.scrollSpeed)
         guard let scrollView = enclosingScrollView else {
@@ -717,13 +740,60 @@ public final class EditorTextView: NSTextView {
             return
         }
 
-        var origin = clipView.bounds.origin
+        let base = scrollTarget ?? clipView.bounds.origin
+        var origin = base
         origin.x -= dx
         origin.y -= dy
         let proposed = NSRect(origin: origin, size: clipView.bounds.size)
         origin = clipView.constrainBoundsRect(proposed).origin
-        clipView.scroll(to: origin)
+
+        // In a real window, ease toward the accumulated target so high scroll
+        // speeds and sparse wheel events still glide instead of jumping.
+        let shouldAnimate = window != nil
+            && scrollSpeedOverride == nil
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard shouldAnimate else {
+            scrollTarget = nil
+            clipView.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clipView)
+            return
+        }
+
+        scrollTarget = origin
+        startScrollAnimationIfNeeded()
+    }
+
+    private func startScrollAnimationIfNeeded() {
+        guard scrollAnimationTimer == nil, scrollTarget != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.stepScrollAnimation()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        scrollAnimationTimer = timer
+    }
+
+    private func stepScrollAnimation() {
+        guard let target = scrollTarget, let scrollView = enclosingScrollView else {
+            stopScrollAnimation()
+            return
+        }
+        let clipView = scrollView.contentView
+        let current = clipView.bounds.origin
+        let factor: CGFloat = 0.38
+        var next = NSPoint(
+            x: current.x + (target.x - current.x) * factor,
+            y: current.y + (target.y - current.y) * factor
+        )
+        if abs(target.x - next.x) < 0.5 { next.x = target.x }
+        if abs(target.y - next.y) < 0.5 { next.y = target.y }
+        next = clipView.constrainBoundsRect(
+            NSRect(origin: next, size: clipView.bounds.size)
+        ).origin
+        clipView.scroll(to: next)
         scrollView.reflectScrolledClipView(clipView)
+        if abs(target.x - next.x) < 0.5 && abs(target.y - next.y) < 0.5 {
+            stopScrollAnimation()
+        }
     }
 
     // MARK: - Key handling

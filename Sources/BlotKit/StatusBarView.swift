@@ -36,6 +36,7 @@ public final class StatusBarView: NSView {
     }
 
     public func update(text: String) {
+        guard label.stringValue != text else { return }
         label.stringValue = text
     }
 }

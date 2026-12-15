@@ -23,13 +23,18 @@ final class SaveTests {
         let controller = MainWindowController(store: store)
         let tab = controller.tabs[0]
         #expect(tab.isUntitled)
+        #expect(tab.displayTitle == "Untitled *")
         let oldURL = tab.package.url
         tab.textView.insertText("saved text", replacementRange: NSRange(location: 0, length: 0))
+        #expect(tab.isDirty)
+        #expect(tab.displayTitle == "Untitled *")
 
         let destination = root.appendingPathComponent("My Note.note")
         #expect(controller.saveTab(tab, to: destination))
 
         #expect(tab.isUntitled == false)
+        #expect(!(tab.isDirty))
+        #expect(tab.displayTitle == "My Note")
         #expect(tab.package.url == destination)
         #expect(controller.tabs[0] === tab)
         #expect(!FileManager.default.fileExists(atPath: oldURL.path))
@@ -39,7 +44,11 @@ final class SaveTests {
 
         // Later saves write to the chosen destination, not the old scratch file.
         tab.textView.insertText("edited text", replacementRange: NSRange(location: 0, length: tab.textView.string.utf16.count))
-        #expect(tab.saveNow())
+        #expect(tab.isDirty)
+        #expect(tab.displayTitle == "My Note *")
+        #expect(tab.flush())
+        #expect(!(tab.isDirty))
+        #expect(tab.displayTitle == "My Note")
         #expect(try NotePackage(url: destination).load().note.blocks == [.text("edited text")])
         #expect(try NotePackage(url: destination).load().note.textLength == 11)
     }
