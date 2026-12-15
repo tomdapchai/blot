@@ -13,6 +13,7 @@ public final class EditorTextView: NSTextView {
     public weak var editorDelegate: EditorTextViewDelegate?
     public var pasteboard: NSPasteboard = .general
     public var fontSize: CGFloat = Theme.editorFontSize
+    public var fontFamily: String?
     public var monospaced: Bool = true
 
     /// Consulted before the text view handles a key. Returning true means the
@@ -131,12 +132,17 @@ public final class EditorTextView: NSTextView {
         syncTextContainerInsets()
         backgroundColor = Theme.backgroundColor()
         insertionPointColor = .textColor
-        applyTheme(fontSize: fontSize, monospaced: monospaced)
+        applyTheme(fontSize: fontSize, fontFamily: fontFamily, monospaced: monospaced)
         updateGutterWidth()
     }
 
     public func applyTheme(fontSize: CGFloat, monospaced: Bool) {
+        applyTheme(fontSize: fontSize, fontFamily: fontFamily, monospaced: monospaced)
+    }
+
+    public func applyTheme(fontSize: CGFloat, fontFamily: String?, monospaced: Bool) {
         self.fontSize = fontSize
+        self.fontFamily = fontFamily
         self.monospaced = monospaced
         let attributes = baseAttributes
         font = attributes[.font] as? NSFont
@@ -155,7 +161,7 @@ public final class EditorTextView: NSTextView {
     }
 
     private func paragraphStyle(lineHeightMultiple: CGFloat) -> NSParagraphStyle {
-        let font = Theme.editorFont(size: fontSize, monospaced: monospaced)
+        let font = Theme.editorFont(size: fontSize, family: fontFamily, monospaced: monospaced)
         let style = NSMutableParagraphStyle()
         style.defaultTabInterval = ("    " as NSString).size(withAttributes: [.font: font]).width
         style.tabStops = []
@@ -164,7 +170,7 @@ public final class EditorTextView: NSTextView {
     }
 
     public var baseAttributes: [NSAttributedString.Key: Any] {
-        let font = Theme.editorFont(size: fontSize, monospaced: monospaced)
+        let font = Theme.editorFont(size: fontSize, family: fontFamily, monospaced: monospaced)
         return [
             .font: font,
             .foregroundColor: Theme.textColor(),
@@ -177,7 +183,7 @@ public final class EditorTextView: NSTextView {
     /// grows by 20%, and the cell is drawn at the bottom of that taller fragment,
     /// leaving a band of white above the picture.
     public var imageAttributes: [NSAttributedString.Key: Any] {
-        let font = Theme.editorFont(size: fontSize, monospaced: monospaced)
+        let font = Theme.editorFont(size: fontSize, family: fontFamily, monospaced: monospaced)
         return [
             .font: font,
             .foregroundColor: Theme.textColor(),

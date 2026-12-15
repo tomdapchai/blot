@@ -52,7 +52,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
 
         textView.editorDelegate = self
         textView.isReadOnly = readOnly
-        textView.applyTheme(fontSize: fontSize, monospaced: Preferences.shared.monospacedFont)
+        textView.applyTheme(fontSize: fontSize, fontFamily: Preferences.shared.fontFamily, monospaced: Preferences.shared.monospacedFont)
         textView.isContinuousSpellCheckingEnabled = Preferences.shared.spellCheck
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -87,7 +87,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     /// open notes instead of only on the next tab.
     public func applyPreferences() {
         let prefs = Preferences.shared
-        textView.applyTheme(fontSize: textView.fontSize, monospaced: prefs.monospacedFont)
+        textView.applyTheme(fontSize: textView.fontSize, fontFamily: prefs.fontFamily, monospaced: prefs.monospacedFont)
         textView.isContinuousSpellCheckingEnabled = prefs.spellCheck
         textView.showsLineNumbers = prefs.showLineNumbers
         completion?.isEnabled = prefs.autoComplete
@@ -141,7 +141,7 @@ public final class TabController: NSObject, EditorTextViewDelegate {
 
     public var fontSize: CGFloat {
         get { textView.fontSize }
-        set { textView.applyTheme(fontSize: newValue, monospaced: Preferences.shared.monospacedFont) }
+        set { textView.applyTheme(fontSize: newValue, fontFamily: Preferences.shared.fontFamily, monospaced: Preferences.shared.monospacedFont) }
     }
 
     @discardableResult

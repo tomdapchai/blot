@@ -98,6 +98,19 @@ final class EditorBasicsTests {
         #expect(first.maxX <= strip.bounds.width - 28 + 0.5)
     }
 
+    @Test func ThemeSupportsFontFamiliesAndFallsBack() throws {
+        let family = try #require(
+            NSFontManager.shared.availableFontFamilies.first {
+                NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: 13) != nil
+            }
+        )
+        let chosen = Theme.editorFont(size: 13, family: family, monospaced: false)
+        #expect(chosen.pointSize == 13)
+        #expect(chosen.familyName == family)
+        let fallback = Theme.editorFont(size: 13, family: "NoSuchBlotFontFamily", monospaced: true)
+        #expect(fallback.fontName == Theme.editorFont(size: 13, monospaced: true).fontName)
+    }
+
     @Test func CompletionListHugsItsItems() {
         let font = Theme.editorFont(size: 13, monospaced: true)
         let short = CompletionListView.size(for: ["bank"], font: font)

@@ -120,7 +120,11 @@ public final class CompletionController: NSObject {
         guard let range = partialRange, let listView else { return }
 
         let font = textView.font
-            ?? Theme.editorFont(size: Preferences.shared.fontSize, monospaced: Preferences.shared.monospacedFont)
+            ?? Theme.editorFont(
+                size: Preferences.shared.fontSize,
+                family: Preferences.shared.fontFamily,
+                monospaced: Preferences.shared.monospacedFont
+            )
         listView.font = font
         listView.items = items
         listView.selectedIndex = min(max(0, listView.selectedIndex), max(0, items.count - 1))

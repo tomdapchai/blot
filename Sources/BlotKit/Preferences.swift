@@ -48,6 +48,21 @@ public final class Preferences {
         set { defaults.set(newValue, forKey: "monospacedFont"); changed() }
     }
 
+    /// Chosen font family name, or empty for the System / System Monospaced
+    /// defaults selected by `monospacedFont`.
+    public var fontFamily: String {
+        get { defaults.string(forKey: "fontFamily") ?? "" }
+        set { defaults.set(newValue, forKey: "fontFamily"); changed() }
+    }
+
+    /// Sets the font picker's two backing values with a single change
+    /// notification, so open tabs only relayout once per selection.
+    public func setFontSelection(family: String, monospaced: Bool) {
+        defaults.set(family, forKey: "fontFamily")
+        defaults.set(monospaced, forKey: "monospacedFont")
+        changed()
+    }
+
     public var spellCheck: Bool {
         get { defaults.object(forKey: "spellCheck") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "spellCheck"); changed() }

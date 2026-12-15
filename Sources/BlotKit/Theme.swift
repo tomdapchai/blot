@@ -20,6 +20,18 @@ public enum Theme {
         return NSFont.systemFont(ofSize: size)
     }
 
+    /// Resolves an explicit family selection, falling back to the system
+    /// defaults when the family is empty or not installed on this machine.
+    public static func editorFont(size: CGFloat, family: String?, monospaced: Bool) -> NSFont {
+        if let family, !family.isEmpty,
+           let font = NSFontManager.shared.font(
+               withFamily: family, traits: [], weight: 5, size: size
+           ) {
+            return font
+        }
+        return editorFont(size: size, monospaced: monospaced)
+    }
+
     public static func textColor() -> NSColor { .textColor }
     public static func backgroundColor() -> NSColor { .textBackgroundColor }
 

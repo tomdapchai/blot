@@ -24,7 +24,9 @@ public final class PreferencesWindowController: NSWindowController {
     private let sizeLabel = NSTextField(labelWithString: "13 pt")
     private let scrollSlider = NSSlider(value: 1.5, minValue: 0.5, maxValue: 3.0, target: nil, action: nil)
     private let scrollLabel = NSTextField(labelWithString: "1.5×")
-    private let monoCheckbox = NSButton(checkboxWithTitle: "Monospaced font", target: nil, action: nil)
+    private let fontPopup = NSPopUpButton()
+    private let fontFamilies: [String] = NSFontManager.shared.availableFontFamilies
+        .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     private let wrapCheckbox = NSButton(checkboxWithTitle: "Word wrap", target: nil, action: nil)
     private let spellCheckbox = NSButton(checkboxWithTitle: "Check spelling", target: nil, action: nil)
     private let lineNumbersCheckbox = NSButton(checkboxWithTitle: "Show line numbers", target: nil, action: nil)
@@ -43,7 +45,15 @@ public final class PreferencesWindowController: NSWindowController {
         sizeLabel.stringValue = "\(Int(prefs.fontSize)) pt"
         scrollSlider.doubleValue = prefs.scrollSpeed
         scrollLabel.stringValue = formatSpeed(prefs.scrollSpeed)
-        monoCheckbox.state = prefs.monospacedFont ? .on : .off
+        let selectedFont: Int
+        if prefs.fontFamily.isEmpty {
+            selectedFont = prefs.monospacedFont ? 0 : 1
+        } else if let index = fontFamilies.firstIndex(of: prefs.fontFamily) {
+            selectedFont = index + 2
+        } else {
+            selectedFont = 0
+        }
+        fontPopup.selectItem(at: selectedFont)
         wrapCheckbox.state = prefs.wordWrap ? .on : .off
         spellCheckbox.state = prefs.spellCheck ? .on : .off
         lineNumbersCheckbox.state = prefs.showLineNumbers ? .on : .off
@@ -66,8 +76,9 @@ public final class PreferencesWindowController: NSWindowController {
         sizeSlider.action = #selector(sizeChanged)
         scrollSlider.target = self
         scrollSlider.action = #selector(scrollSpeedChanged)
-        monoCheckbox.target = self
-        monoCheckbox.action = #selector(toggleMonospaced)
+        fontPopup.addItems(withTitles: ["System Monospaced", "System"] + fontFamilies)
+        fontPopup.target = self
+        fontPopup.action = #selector(fontChanged)
         wrapCheckbox.target = self
         wrapCheckbox.action = #selector(toggleWrap)
         spellCheckbox.target = self
@@ -101,9 +112,9 @@ public final class PreferencesWindowController: NSWindowController {
         ])
         let editorGroup = NSStackView(views: [
             header("Editor"),
+            row([NSTextField(labelWithString: "Font family"), fontPopup]),
             row([NSTextField(labelWithString: "Default size"), sizeSlider, sizeLabel]),
             row([NSTextField(labelWithString: "Scroll speed"), scrollSlider, scrollLabel]),
-            monoCheckbox,
             wrapCheckbox,
             lineNumbersCheckbox,
             autoCompleteCheckbox,
@@ -132,6 +143,7 @@ public final class PreferencesWindowController: NSWindowController {
             folderField.widthAnchor.constraint(equalToConstant: 250),
             sizeSlider.widthAnchor.constraint(equalToConstant: 180),
             scrollSlider.widthAnchor.constraint(equalToConstant: 180),
+            fontPopup.widthAnchor.constraint(equalToConstant: 240),
         ])
         refreshFromPreferences()
     }
@@ -168,8 +180,15 @@ public final class PreferencesWindowController: NSWindowController {
         return "\(text)×"
     }
 
-    @objc private func toggleMonospaced() {
-        Preferences.shared.monospacedFont = monoCheckbox.state == .on
+    @objc private func fontChanged() {
+        let index = fontPopup.indexOfSelectedItem
+        if index == 0 {
+            Preferences.shared.setFontSelection(family: "", monospaced: true)
+        } else if index == 1 {
+            Preferences.shared.setFontSelection(family: "", monospaced: false)
+        } else if index - 2 < fontFamilies.count {
+            Preferences.shared.setFontSelection(family: fontFamilies[index - 2], monospaced: false)
+        }
     }
 
     @objc private func toggleWrap() {
