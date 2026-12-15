@@ -1,0 +1,76 @@
+import AppKit
+import NoteCore
+
+public final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var windowController: MainWindowController?
+
+    public override init() { super.init() }
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before any window or view exists, so nothing is built in the wrong
+        // appearance and then re-drawn.
+        AppDelegate.applyAppearance()
+
+        let store = NoteStore(folderURL: Preferences.shared.notesFolderURL)
+        try? store.ensureFolder()
+
+        let controller = MainWindowController(store: store)
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        windowController = controller
+
+        Menus.install(target: controller)
+
+        NSApp.activate(ignoringOtherApps: true)
+
+        // A direct launch of the binary (as `uicheck.sh` does, so the throwaway
+        // support directory in the environment applies) never receives the
+        // LaunchServices open event, so the note path arrives as a plain
+        // argument instead. Finder's hand-over is handled below. An argument
+        // starting with "-" is a defaults override, not a path, however it ends.
+        if let notePath = CommandLine.arguments
+            .dropFirst()
+            .first(where: { !$0.hasPrefix("-") && $0.hasSuffix(".note") }) {
+            controller.openNote(at: URL(fileURLWithPath: notePath))
+        }
+    }
+
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        guard let controller = windowController else { return }
+        for url in urls {
+            controller.openNote(at: url)
+        }
+    }
+
+    /// Applies the stored appearance. `nil` hands the decision back to the system.
+    public static func applyAppearance() {
+        switch Preferences.shared.appearance {
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        case .system: NSApp.appearance = nil
+        }
+    }
+
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let controller = windowController else { return .terminateNow }
+        guard controller.flushAllOrReportFailure() else {
+            let alert = NSAlert()
+            alert.messageText = "Some notes could not be saved."
+            alert.informativeText = "If you quit now, the changes that could not be written will be lost."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Anyway")
+            return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        }
+        return .terminateNow
+    }
+
+    public func applicationWillResignActive(_ notification: Notification) {
+        windowController?.flushAll()
+    }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        windowController?.saveStateOnQuit()
+    }
+}

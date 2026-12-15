@@ -40,7 +40,7 @@ rich text (bold/italic/colour), plugins, iOS.
 | Storage | `.note` package (a directory Finder shows as one file) | Autosave rewrites only the small text file; image bytes are written once. Atomic and fast. |
 | Note location | `~/Library/Application Support/Blot/Notes/` | Notes are app-owned data, not user documents. Survives reboot, is included in Time Machine, and stays out of the user's browsing. Relocatable in Preferences. |
 | Text engine | TextKit 1 unless the spike shows TextKit 2 handles attachments cleanly | TextKit 2 optimises for huge documents (not our case) and is weakest at custom attachments (our core feature). |
-| Theme | Follow system light/dark. Flat colours. No visual-effect views. | macOS 26 glass effects are opt-in via stock chrome; we draw our own titlebar strip. |
+| Theme | Light by default. The View menu can pin Light, Dark or System. Flat colours, no visual-effect views. | The reference app (NotepadNext) is a white page with grey chrome, and the user prefers writing on white. macOS 26 glass effects are opt-in via stock chrome; we draw our own titlebar strip. |
 
 ## 5. Data model
 
@@ -113,8 +113,10 @@ complete version in place. This is the reason autosave can be silent: there is
 no partially written state to recover from and therefore no recovery UI.
 
 After a successful content write, delete any file in `assets/` whose hash is not
-referenced by the new content (orphan GC). GC never runs before the content
-write succeeds.
+referenced by the new content (orphan GC), but only once it has been unreferenced
+and untouched for 24 hours. Assets are written before the note references them,
+and undo can un-reference one temporarily, so collecting fresh assets would
+delete live images. GC never runs before the content write succeeds.
 
 **Shrink guard.** If a save would reduce the note's text length by more than
 80% *and* by more than 500 characters, the previous `content` is first copied
@@ -130,7 +132,6 @@ with no save step. No UI, no prompt; the file just exists.
 | Parent folder missing at save time | Save fails, red dot or banner on the tab, retried on the next trigger. Nothing is silently lost. |
 | Asset file missing at draw time | Draw a placeholder block with the note "Image missing (hash)". The note still opens and saves. |
 | Disk full | Same as any failed write: old `content` remains intact, banner shown, retry on next trigger. |
-
 ## 8. Autosave triggers
 
 | Trigger | Behaviour |
@@ -264,7 +265,7 @@ an orphan and is removed on the next successful save.
 - ⌘W on the last tab replaces it with a fresh untitled note rather than leaving
   a blank window. If the note being closed is empty and still named
   `Untitled…`, its package is deleted.
-- Appearance follows the system by default; the View menu can pin Light or Dark.
+- Appearance is **light by default**; the View menu can pin Light, Dark or System.
 - Session (tab order, current tab, per-tab caret and scroll) is stored in
   `UserDefaults` and restored synchronously at launch.
 
@@ -296,7 +297,7 @@ One small window, three groups, no tabs, no animation:
 | Text | Font family (monospace / proportional list) | monospace (SF Mono) |
 | Text | Default size for new tabs | 13 pt |
 | Text | Behaviour | word-wrap toggle, spell-check toggle |
-| Appearance | System / Light / Dark | System |
+| Appearance | Light / Dark / System | Light |
 
 ## 13. Menus and shortcuts
 
@@ -422,11 +423,11 @@ Manual acceptance script (run before each release):
 
 | Metric | Budget |
 |---|---|
-| Cold launch to usable window | < 150 ms |
+| Cold launch to usable window | < 150 ms measured from process start. Launching via `open -a` adds 60-120 ms of LaunchServices overhead that is not the app's cost, so it is measured and reported separately. |
 | Keystroke to glyph | < 5 ms, no dropped frames |
 | Paste a 4K screenshot | < 150 ms |
 | Note with 200 images, scroll | 60 fps |
-| RSS with 50 images open | < 150 MB |
+| RSS with 50 images open | < 150 MB settled. A transient peak of up to ~350 MB during a paste burst is accepted: each 4K screenshot is decoded, downscaled and encoded once, then released. |
 | Bundle size | < 3 MB |
 
 ## 19. Future (explicitly deferred)
@@ -434,3 +435,18 @@ Manual acceptance script (run before each release):
 Sidebar / library view, cross-note search (FTS), per-note version history,
 Markdown export, sync, line numbers, print, image captions, tab reordering by
 drag, multiple windows.
+
+## Appendix: test toolchain constraint
+
+Command Line Tools ships no XCTest, so `swift test` cannot find `XCTest`, and it
+does not put swift-testing's framework on SwiftPM's search path either. The
+project therefore:
+
+- writes all tests with swift-testing (`import Testing`, `@Test`, `#expect`,
+  `#require`), and
+- runs them through `./test.sh`, which adds `-F`/`-I`/`-rpath` for
+  `/Library/Developer/CommandLineTools/Library/Developer/Frameworks` and
+  `/Library/Developer/CommandLineTools/Library/Developer/usr/lib`.
+
+Installing full Xcode would remove the need for the wrapper, but is not
+required.
