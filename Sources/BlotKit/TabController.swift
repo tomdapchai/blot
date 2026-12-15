@@ -2,12 +2,17 @@ import AppKit
 import NoteCore
 
 public final class TabController: NSObject, EditorTextViewDelegate {
-    public let package: NotePackage
+    public private(set) var package: NotePackage
     public let textView: EditorTextView
     public let scrollView: NSScrollView
     public private(set) var readOnly: Bool
 
-    private let cache: ImageCache
+    /// True for an auto-created note that has never been written somewhere the
+    /// user chose with Save. Its package lives in the app's notes folder as a
+    /// crash-safe backing store until the first Save asks for a destination.
+    public private(set) var isUntitled: Bool
+
+    private var cache: ImageCache
     private var autosave: AutosaveController?
     private var completion: CompletionController?
     private var scrollObserver: NSObjectProtocol?
@@ -31,9 +36,15 @@ public final class TabController: NSObject, EditorTextViewDelegate {
     /// shows the matching banner; `readOnly` alone cannot say why.
     public private(set) var readOnlyReason: ReadOnlyReason?
 
-    public init(package: NotePackage, fontSize: CGFloat, readOnly: Bool) {
+    public init(
+        package: NotePackage,
+        fontSize: CGFloat,
+        readOnly: Bool,
+        isUntitled: Bool = false
+    ) {
         self.package = package
         self.readOnly = readOnly
+        self.isUntitled = isUntitled
         self.cache = ImageCache(packageURL: package.url)
         self.scrollView = NSScrollView()
         self.textView = EditorTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
@@ -156,6 +167,16 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         autosave?.flush() ?? true
     }
 
+    /// Points the tab at a new package after Save As / first Save. The content,
+    /// caret, undo history and view stay in place; only the on-disk identity
+    /// and image cache change.
+    public func adopt(package newPackage: NotePackage, isUntitled: Bool) {
+        package = newPackage
+        self.isUntitled = isUntitled
+        cache = ImageCache(packageURL: newPackage.url)
+        textView.needsDisplay = true
+    }
+
     public func dismissCompletion() {
         completion?.dismiss()
     }
@@ -206,7 +227,8 @@ public final class TabController: NSObject, EditorTextViewDelegate {
             selectionLength: selection.length,
             scrollX: Double(origin.x),
             scrollY: Double(origin.y),
-            fontSize: Double(textView.fontSize)
+            fontSize: Double(textView.fontSize),
+            isUntitled: isUntitled
         )
     }
 

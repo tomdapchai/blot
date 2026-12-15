@@ -1,5 +1,6 @@
 import AppKit
 import NoteCore
+import UniformTypeIdentifiers
 
 public final class MainWindowController: NSWindowController, NSWindowDelegate, TabStripViewDelegate {
     let store: NoteStore
@@ -175,7 +176,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             // A note deleted from disk since the last run is skipped: one missing
             // note must not stop the rest of the session from coming back.
             guard let package = try? store.open(url: url) else { continue }
-            let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+            let untitled = tabState.isUntitled ?? looksUntitled(url)
+            let tab = TabController(
+                package: package,
+                fontSize: Preferences.shared.fontSize,
+                readOnly: false,
+                isUntitled: untitled
+            )
             let loaded = tab.load()
             tab.restore(state: tabState)
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
@@ -224,7 +231,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     private func makeTab() -> TabController? {
         do {
             let package = try store.createUntitled()
-            let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+            let tab = TabController(
+                package: package,
+                fontSize: Preferences.shared.fontSize,
+                readOnly: false,
+                isUntitled: true
+            )
             tab.load()
             tab.onTextChange = { [weak self] in self?.refreshTitles() }
             tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
@@ -241,7 +253,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     /// one file opened from Finder does not leave a second, empty tab.
     private var isDisposablePlaceholder: Bool {
         guard tabs.count == 1, let tab = tabs.first else { return false }
-        return tab.title.hasPrefix("Untitled")
+        return tab.isUntitled
             && tab.textView.string.isEmpty
             && !tab.readOnly
     }
@@ -253,7 +265,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         }
 
         let placeholder = isDisposablePlaceholder ? tabs.first : nil
-        let tab = TabController(package: package, fontSize: Preferences.shared.fontSize, readOnly: false)
+        let tab = TabController(
+            package: package,
+            fontSize: Preferences.shared.fontSize,
+            readOnly: false,
+            isUntitled: false
+        )
         tab.load()
         tab.onTextChange = { [weak self] in self?.refreshTitles() }
         tab.onStatusChange = { [weak self] in self?.refreshStatusBar() }
@@ -272,7 +289,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             placeholder.teardown()
             // Same rule as closing a tab: only an empty `Untitled…` note is
             // removed from disk. A named note or one with text is never deleted.
-            if placeholder.title.hasPrefix("Untitled"), packageIsEmpty(placeholder.package) {
+            if placeholder.isUntitled, packageIsEmpty(placeholder.package) {
                 try? FileManager.default.removeItem(at: placeholder.package.url)
             }
             tabs.removeAll()
@@ -316,13 +333,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         // note is disposable; anything else is kept. A read-only note is one Blot
         // refused to write (corrupt, unreadable or from a newer version), so it is
         // the user's only copy and must survive even when it looks empty.
-        let isDisposable = tab.title.hasPrefix("Untitled")
+        let isDisposable = tab.isUntitled
             && tab.textView.string.isEmpty
             && !tab.readOnly
         tab.teardown()
         tabs.remove(at: currentIndex)
 
-        if isDisposable, tab.title.hasPrefix("Untitled"), packageIsEmpty(tab.package) {
+        if isDisposable, packageIsEmpty(tab.package) {
             try? FileManager.default.removeItem(at: tab.package.url)
         } else {
             closedTabURLs.append(tab.package.url)
@@ -502,7 +519,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             let replacement = TabController(
                 package: package,
                 fontSize: CGFloat(state.fontSize),
-                readOnly: false
+                readOnly: false,
+                isUntitled: tab.isUntitled
             )
             replacement.load()
             replacement.restore(state: state)
@@ -618,7 +636,99 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         preferencesController?.window?.makeKeyAndOrderFront(nil)
     }
 
-    @objc public func saveCurrentTab(_ sender: Any?) { currentTab?.saveNow() }
+    /// True when `url` is an auto-created note in the app's own notes folder
+    /// whose name still starts with "Untitled". Used for old sessions that
+    /// predate the persisted `isUntitled` flag.
+    private func looksUntitled(_ url: URL) -> Bool {
+        let parent = url.deletingLastPathComponent().standardizedFileURL
+        let folder = store.folderURL.standardizedFileURL
+        return parent == folder
+            && url.deletingPathExtension().lastPathComponent.hasPrefix("Untitled")
+    }
+
+    /// Save (⌘S). An untitled note has no user-chosen destination yet, so the
+    /// first Save asks where to put it — the same flow as a standard editor.
+    @objc public func saveCurrentTab(_ sender: Any?) {
+        guard let tab = currentTab else { return }
+        if tab.isUntitled {
+            saveCurrentTabAs(sender)
+        } else {
+            _ = tab.saveNow()
+        }
+    }
+
+    /// Save As… (⇧⌘S): always asks for a destination, then points the open tab
+    /// at the new package so later saves/autosaves follow it.
+    @objc public func saveCurrentTabAs(_ sender: Any?) {
+        _ = saveCurrentTabAs()
+    }
+
+    @discardableResult
+    public func saveCurrentTabAs() -> Bool {
+        guard let tab = currentTab else { return false }
+        guard tab.flush() else {
+            showBanner("Could not save this note, so it was not saved to a new location.")
+            return false
+        }
+
+        let panel = NSSavePanel()
+        panel.title = "Save Note"
+        panel.prompt = "Save"
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.allowedContentTypes = [UTType(exportedAs: "com.tamvo.blot.note", conformingTo: .package)]
+        panel.nameFieldStringValue = tab.title
+        if tab.isUntitled {
+            if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                panel.directoryURL = documents
+            }
+        } else {
+            panel.directoryURL = tab.package.url.deletingLastPathComponent()
+        }
+        panel.appearance = AppDelegate.storedAppearance()
+
+        guard panel.runModal() == .OK, var destination = panel.url else { return false }
+        if destination.pathExtension.lowercased() != "note" {
+            destination = destination.appendingPathExtension("note")
+        }
+        return saveTab(tab, to: destination)
+    }
+
+    /// Moves an untitled note out of the app's scratch folder (or copies an
+    /// already-saved note) to `destination`, then adopts the new package.
+    @discardableResult
+    public func saveTab(_ tab: TabController, to destination: URL) -> Bool {
+        let source = tab.package.url
+        if source.standardizedFileURL == destination.standardizedFileURL {
+            tab.adopt(package: tab.package, isUntitled: false)
+            refreshTitles()
+            updateWindowTitleForBanner()
+            return true
+        }
+        guard tab.flush() else {
+            showBanner("Could not save this note, so it was not saved to a new location.")
+            return false
+        }
+        do {
+            let fileManager = FileManager.default
+            if fileManager.fileExists(atPath: destination.path) {
+                try fileManager.removeItem(at: destination)
+            }
+            if tab.isUntitled {
+                try fileManager.moveItem(at: source, to: destination)
+            } else {
+                try fileManager.copyItem(at: source, to: destination)
+            }
+            let newPackage = try store.open(url: destination)
+            tab.adopt(package: newPackage, isUntitled: false)
+            refreshTitles()
+            updateWindowTitleForBanner()
+            return true
+        } catch {
+            showBanner("Could not save the note there: \(error.localizedDescription)")
+            return false
+        }
+    }
 
     @objc public func zoomIn(_ sender: Any?) {
         guard let tab = currentTab else { return }

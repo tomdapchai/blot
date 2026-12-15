@@ -24,6 +24,8 @@ public struct TabState: Codable, Equatable {
     public var scrollX: Double
     public var scrollY: Double
     public var fontSize: Double
+    /// Optional so sessions written before explicit Save existed still decode.
+    public var isUntitled: Bool?
 
     public init(
         path: String,
@@ -31,7 +33,8 @@ public struct TabState: Codable, Equatable {
         selectionLength: Int,
         scrollX: Double,
         scrollY: Double,
-        fontSize: Double
+        fontSize: Double,
+        isUntitled: Bool? = nil
     ) {
         self.path = path
         self.caret = caret
@@ -39,6 +42,7 @@ public struct TabState: Codable, Equatable {
         self.scrollX = scrollX
         self.scrollY = scrollY
         self.fontSize = fontSize
+        self.isUntitled = isUntitled
     }
 }
 

@@ -22,6 +22,7 @@ public enum Menus {
         fileMenu.addItem(withTitle: "New Note", action: #selector(MainWindowController.newTab), keyEquivalent: "n")
         fileMenu.addItem(withTitle: "Open…", action: #selector(MainWindowController.openDocument(_:)), keyEquivalent: "o")
         fileMenu.addItem(withTitle: "Save", action: #selector(MainWindowController.saveCurrentTab(_:)), keyEquivalent: "s")
+        fileMenu.addItem(withTitle: "Save As…", action: #selector(MainWindowController.saveCurrentTabAs(_:)), keyEquivalent: "S")
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Tab", action: #selector(MainWindowController.closeCurrentTab), keyEquivalent: "w")
         fileMenu.addItem(withTitle: "Reopen Closed Tab", action: #selector(MainWindowController.reopenClosedTab(_:)), keyEquivalent: "T")
