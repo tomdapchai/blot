@@ -4,6 +4,14 @@ import NoteCore
 public final class Preferences {
     public static let shared = Preferences()
 
+    /// Posted after an editor preference changes so open tabs can apply it
+    /// without being reopened.
+    public static let didChangeNotification = Notification.Name("BlotPreferencesDidChange")
+
+    private func changed() {
+        NotificationCenter.default.post(name: Preferences.didChangeNotification, object: self)
+    }
+
     /// Under `BLOT_SUPPORT_DIR` the whole preference set is the harness's own.
     /// Without this a capture run reads the user's notes folder — and would
     /// create and delete notes there — and could rewrite their preferences on
@@ -37,17 +45,38 @@ public final class Preferences {
 
     public var monospacedFont: Bool {
         get { defaults.object(forKey: "monospacedFont") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "monospacedFont") }
+        set { defaults.set(newValue, forKey: "monospacedFont"); changed() }
     }
 
     public var spellCheck: Bool {
         get { defaults.object(forKey: "spellCheck") as? Bool ?? false }
-        set { defaults.set(newValue, forKey: "spellCheck") }
+        set { defaults.set(newValue, forKey: "spellCheck"); changed() }
     }
 
     public var wordWrap: Bool {
         get { defaults.object(forKey: "wordWrap") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "wordWrap") }
+        set { defaults.set(newValue, forKey: "wordWrap"); changed() }
+    }
+
+    public var showLineNumbers: Bool {
+        get { defaults.object(forKey: "showLineNumbers") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showLineNumbers"); changed() }
+    }
+
+    public var autoComplete: Bool {
+        get { defaults.object(forKey: "autoComplete") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "autoComplete"); changed() }
+    }
+
+    /// Multiplier applied to scroll wheel and trackpad movement in the editor.
+    /// 1.0 is the system pace; Blot starts a little faster because TextKit's
+    /// default felt sluggish for long notes on high-density displays.
+    public var scrollSpeed: Double {
+        get {
+            let value = defaults.double(forKey: "scrollSpeed")
+            return value > 0 ? min(max(value, 0.25), 4.0) : 1.5
+        }
+        set { defaults.set(min(max(newValue, 0.25), 4.0), forKey: "scrollSpeed"); changed() }
     }
 
     public enum Appearance: String {

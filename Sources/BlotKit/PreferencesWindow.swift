@@ -4,7 +4,7 @@ import NoteCore
 public final class PreferencesWindowController: NSWindowController {
     public convenience init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 392),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -12,18 +12,23 @@ public final class PreferencesWindowController: NSWindowController {
         window.title = "Blot Preferences"
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
+        window.appearance = AppDelegate.storedAppearance()
         self.init(window: window)
         buildUI()
-        window.setContentSize(NSSize(width: 460, height: 300))
+        window.setContentSize(NSSize(width: 460, height: 392))
         window.center()
     }
 
     private let folderField = NSTextField(labelWithString: "")
     private let sizeSlider = NSSlider(value: 13, minValue: 9, maxValue: 32, target: nil, action: nil)
     private let sizeLabel = NSTextField(labelWithString: "13 pt")
+    private let scrollSlider = NSSlider(value: 1.5, minValue: 0.5, maxValue: 3.0, target: nil, action: nil)
+    private let scrollLabel = NSTextField(labelWithString: "1.5×")
     private let monoCheckbox = NSButton(checkboxWithTitle: "Monospaced font", target: nil, action: nil)
     private let wrapCheckbox = NSButton(checkboxWithTitle: "Word wrap", target: nil, action: nil)
     private let spellCheckbox = NSButton(checkboxWithTitle: "Check spelling", target: nil, action: nil)
+    private let lineNumbersCheckbox = NSButton(checkboxWithTitle: "Show line numbers", target: nil, action: nil)
+    private let autoCompleteCheckbox = NSButton(checkboxWithTitle: "Suggest words while typing", target: nil, action: nil)
     private let appearancePopup = NSPopUpButton()
 
     public override func showWindow(_ sender: Any?) {
@@ -36,9 +41,13 @@ public final class PreferencesWindowController: NSWindowController {
         folderField.stringValue = prefs.notesFolderPath
         sizeSlider.doubleValue = Double(prefs.fontSize)
         sizeLabel.stringValue = "\(Int(prefs.fontSize)) pt"
+        scrollSlider.doubleValue = prefs.scrollSpeed
+        scrollLabel.stringValue = String(format: "%.1f×", prefs.scrollSpeed)
         monoCheckbox.state = prefs.monospacedFont ? .on : .off
         wrapCheckbox.state = prefs.wordWrap ? .on : .off
         spellCheckbox.state = prefs.spellCheck ? .on : .off
+        lineNumbersCheckbox.state = prefs.showLineNumbers ? .on : .off
+        autoCompleteCheckbox.state = prefs.autoComplete ? .on : .off
         appearancePopup.selectItem(
             at: ["light", "dark", "system"].firstIndex(of: prefs.appearance.rawValue) ?? 0
         )
@@ -55,12 +64,18 @@ public final class PreferencesWindowController: NSWindowController {
         let chooseButton = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder))
         sizeSlider.target = self
         sizeSlider.action = #selector(sizeChanged)
+        scrollSlider.target = self
+        scrollSlider.action = #selector(scrollSpeedChanged)
         monoCheckbox.target = self
         monoCheckbox.action = #selector(toggleMonospaced)
         wrapCheckbox.target = self
         wrapCheckbox.action = #selector(toggleWrap)
         spellCheckbox.target = self
         spellCheckbox.action = #selector(toggleSpellCheck)
+        lineNumbersCheckbox.target = self
+        lineNumbersCheckbox.action = #selector(toggleLineNumbers)
+        autoCompleteCheckbox.target = self
+        autoCompleteCheckbox.action = #selector(toggleAutoComplete)
         appearancePopup.addItems(withTitles: ["Light", "Dark", "System"])
         appearancePopup.target = self
         appearancePopup.action = #selector(appearanceChanged)
@@ -87,8 +102,11 @@ public final class PreferencesWindowController: NSWindowController {
         let editorGroup = NSStackView(views: [
             header("Editor"),
             row([NSTextField(labelWithString: "Default size"), sizeSlider, sizeLabel]),
+            row([NSTextField(labelWithString: "Scroll speed"), scrollSlider, scrollLabel]),
             monoCheckbox,
             wrapCheckbox,
+            lineNumbersCheckbox,
+            autoCompleteCheckbox,
             spellCheckbox,
         ])
         let appearanceGroup = NSStackView(views: [
@@ -113,6 +131,7 @@ public final class PreferencesWindowController: NSWindowController {
             grid.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -18),
             folderField.widthAnchor.constraint(equalToConstant: 250),
             sizeSlider.widthAnchor.constraint(equalToConstant: 180),
+            scrollSlider.widthAnchor.constraint(equalToConstant: 180),
         ])
         refreshFromPreferences()
     }
@@ -133,6 +152,15 @@ public final class PreferencesWindowController: NSWindowController {
         sizeLabel.stringValue = "\(Int(value)) pt"
     }
 
+    @objc private func scrollSpeedChanged() {
+        let raw = scrollSlider.doubleValue
+        // Snap to quarter steps so the slider is easy to land on a round value.
+        let value = (raw * 4).rounded() / 4
+        Preferences.shared.scrollSpeed = value
+        scrollSlider.doubleValue = value
+        scrollLabel.stringValue = String(format: "%.2g×", value)
+    }
+
     @objc private func toggleMonospaced() {
         Preferences.shared.monospacedFont = monoCheckbox.state == .on
     }
@@ -143,6 +171,14 @@ public final class PreferencesWindowController: NSWindowController {
 
     @objc private func toggleSpellCheck() {
         Preferences.shared.spellCheck = spellCheckbox.state == .on
+    }
+
+    @objc private func toggleLineNumbers() {
+        Preferences.shared.showLineNumbers = lineNumbersCheckbox.state == .on
+    }
+
+    @objc private func toggleAutoComplete() {
+        Preferences.shared.autoComplete = autoCompleteCheckbox.state == .on
     }
 
     @objc private func appearanceChanged() {

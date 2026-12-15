@@ -106,6 +106,7 @@ public final class EditorTextView: NSTextView {
             applyImageParagraphStyles(to: storage)
         }
         backgroundColor = Theme.backgroundColor()
+        updateCurrentLineHighlight()
     }
 
     private func paragraphStyle(lineHeightMultiple: CGFloat) -> NSParagraphStyle {
@@ -160,13 +161,15 @@ public final class EditorTextView: NSTextView {
 
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        guard textStorage?.length ?? 0 > 0 else { return }
-        fitAttachmentsToWidth()
+        if textStorage?.length ?? 0 > 0 {
+            fitAttachmentsToWidth()
+        }
+        updateCurrentLineHighlight()
     }
 
     /// Gives every "fit to width" image a concrete width for the current column,
     /// so layout and drawing agree on its size. Runs on load and on resize.
-    private func fitAttachmentsToWidth() {
+    func fitAttachmentsToWidth() {
         guard let storage = textStorage, let container = textContainer, storage.length > 0 else { return }
         let available = availableWidth
         var changed = false
@@ -185,6 +188,7 @@ public final class EditorTextView: NSTextView {
         layoutManager?.invalidateLayout(forCharacterRange: fullRange, actualCharacterRange: nil)
         layoutManager?.ensureLayout(for: container)
         needsDisplay = true
+        updateCurrentLineHighlight()
     }
 
     public override func setSelectedRange(
@@ -193,6 +197,7 @@ public final class EditorTextView: NSTextView {
         stillSelecting stillSelectingFlag: Bool
     ) {
         super.setSelectedRange(charRange, affinity: affinity, stillSelecting: stillSelectingFlag)
+        updateCurrentLineHighlight()
         onSelectionChange?()
     }
 
@@ -235,10 +240,12 @@ public final class EditorTextView: NSTextView {
             layoutManager?.ensureLayout(for: container)
         }
         needsDisplay = true
+        updateCurrentLineHighlight()
     }
 
     public override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        drawCurrentLineHighlight(in: rect)
         guard showsLineNumbers,
               let layoutManager,
               let container = textContainer,
@@ -250,9 +257,9 @@ public final class EditorTextView: NSTextView {
         let inset = textContainerInset
 
         // Gutter fill and its hairline, in the same flat palette as the tab bar.
-        NSColor(white: 0.96, alpha: 1).setFill()
+        Theme.gutterBackgroundColor().setFill()
         NSRect(x: 0, y: rect.minY, width: inset.width, height: rect.height).fill()
-        NSColor(white: 0.86, alpha: 1).setFill()
+        Theme.gutterSeparatorColor().setFill()
         NSRect(x: inset.width - 1, y: rect.minY, width: 1, height: rect.height).fill()
 
         let containerRect = rect.offsetBy(dx: -inset.width, dy: -inset.height)
@@ -279,7 +286,7 @@ public final class EditorTextView: NSTextView {
                 let label = "\(lineNumber)" as NSString
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: lineNumberFont,
-                    .foregroundColor: NSColor(white: 0.55, alpha: 1),
+                    .foregroundColor: Theme.lineNumberColor(),
                 ]
                 let size = label.size(withAttributes: attributes)
                 // Top-aligned, not centred: a line holding a tall image would
@@ -299,6 +306,80 @@ public final class EditorTextView: NSTextView {
     }
 
 
+    // MARK: - Current line highlight
+
+    private var highlightedLineRect: NSRect?
+
+    /// The rect of the visual line holding the caret, in view coordinates.
+    func currentLineHighlightRect() -> NSRect? {
+        guard let layoutManager, let container = textContainer, let storage = textStorage else {
+            return nil
+        }
+        let inset = textContainerInset
+        let width = max(0, bounds.width - inset.width * 2)
+        guard width > 0 else { return nil }
+        let selection = selectedRange()
+        let location = min(max(0, selection.location), storage.length)
+
+        func fragment(forGlyph glyph: Int) -> NSRect {
+            layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        }
+
+        let fragment: NSRect
+        if storage.length == 0 {
+            layoutManager.ensureLayout(for: container)
+            let extra = layoutManager.extraLineFragmentRect
+            fragment = extra.height > 0
+                ? extra
+                : NSRect(x: 0, y: 0, width: width, height: layoutManager.defaultLineHeight(for: font ?? NSFont.systemFont(ofSize: fontSize)))
+        } else if location == storage.length,
+                  (storage.string as NSString).character(at: storage.length - 1) == 0x0A {
+            layoutManager.ensureLayout(for: container)
+            let extra = layoutManager.extraLineFragmentRect
+            if extra.height > 0 {
+                fragment = extra
+            } else {
+                let glyph = layoutManager.glyphIndexForCharacter(at: storage.length - 1)
+                fragment = self.fragment(forGlyph: glyph, layoutManager)
+            }
+        } else if location < storage.length {
+            fragment = self.fragment(forGlyph: layoutManager.glyphIndexForCharacter(at: location), layoutManager)
+        } else {
+            fragment = self.fragment(forGlyph: layoutManager.glyphIndexForCharacter(at: storage.length - 1), layoutManager)
+        }
+
+        return NSRect(
+            x: inset.width,
+            y: fragment.minY + inset.height,
+            width: width,
+            height: fragment.height
+        )
+    }
+
+    private func fragment(forGlyph glyph: Int, _ layoutManager: NSLayoutManager) -> NSRect {
+        layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+    }
+
+    private func drawCurrentLineHighlight(in rect: NSRect) {
+        guard let lineRect = currentLineHighlightRect(), lineRect.intersects(rect) else { return }
+        // Do not paint over the gutter; the highlight belongs to the page.
+        Theme.currentLineColor().setFill()
+        lineRect.intersection(rect).fill()
+    }
+
+    /// Invalidates only the line strips whose highlight changes, so moving the
+    /// caret does not repaint the whole document (or its images).
+    private func updateCurrentLineHighlight() {
+        let newRect = currentLineHighlightRect()
+        if let old = highlightedLineRect, old != newRect {
+            setNeedsDisplay(old.insetBy(dx: -1, dy: -1))
+        }
+        if let newRect, newRect != highlightedLineRect {
+            setNeedsDisplay(newRect)
+        }
+        highlightedLineRect = newRect
+    }
+
     // MARK: - Note conversion
 
     public func setNote(_ note: Note) {
@@ -311,6 +392,7 @@ public final class EditorTextView: NSTextView {
         wire(storage)
         fitAttachmentsToWidth()
         setSelectedRange(NSRange(location: 0, length: 0))
+        updateCurrentLineHighlight()
     }
 
     public func noteContents() -> Note {
@@ -584,6 +666,47 @@ public final class EditorTextView: NSTextView {
         editorDelegate?.editorTextDidChange(self)
     }
 
+    // MARK: - Scrolling
+
+    /// Test hook: when nil the user's preference is read on every scroll event,
+    /// so moving the slider in Preferences takes effect without reopening tabs.
+    var scrollSpeedOverride: CGFloat?
+
+    public override func scrollWheel(with event: NSEvent) {
+        let speed = scrollSpeedOverride ?? CGFloat(Preferences.shared.scrollSpeed)
+        guard let scrollView = enclosingScrollView else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let clipView = scrollView.contentView
+
+        // Precise (trackpad/Magic Mouse) deltas are already in points. A
+        // line-based wheel reports lines, which NSScrollView would multiply by
+        // its line scroll; do the same before applying our multiplier.
+        let dx: CGFloat
+        let dy: CGFloat
+        if event.hasPreciseScrollingDeltas {
+            dx = event.scrollingDeltaX * speed
+            dy = event.scrollingDeltaY * speed
+        } else {
+            let line = scrollView.verticalLineScroll > 0 ? scrollView.verticalLineScroll : 19.2
+            dx = event.scrollingDeltaX * scrollView.horizontalLineScroll * speed
+            dy = event.scrollingDeltaY * line * speed
+        }
+        guard dx != 0 || dy != 0 else {
+            super.scrollWheel(with: event)
+            return
+        }
+
+        var origin = clipView.bounds.origin
+        origin.x -= dx
+        origin.y -= dy
+        let proposed = NSRect(origin: origin, size: clipView.bounds.size)
+        origin = clipView.constrainBoundsRect(proposed).origin
+        clipView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(clipView)
+    }
+
     // MARK: - Key handling
 
     public override func keyDown(with event: NSEvent) {
@@ -788,6 +911,7 @@ public final class EditorTextView: NSTextView {
 
     public override func didChangeText() {
         super.didChangeText()
+        updateCurrentLineHighlight()
         recountLines()
         let neededDigits = max(2, String(lineCount).count)
         let currentDigits = Int((gutterWidth - 20) / max(1, ("8" as NSString).size(withAttributes: [.font: lineNumberFont]).width))
@@ -803,8 +927,11 @@ extension EditorTextView: ImageSizing {
     public var availableWidth: CGFloat {
         // With `widthTracksTextView` the container width already excludes the
         // text container inset, so subtracting it again makes images narrower
-        // than the text column.
-        if let container = textContainer, container.containerSize.width > 1 {
+        // than the text column. With word wrap off the container is deliberately
+        // unbounded, so fit images to the visible column instead of 10^7 points.
+        if let container = textContainer,
+           container.widthTracksTextView,
+           container.containerSize.width > 1 {
             return max(40, container.containerSize.width)
         }
         return max(40, bounds.width - textContainerInset.width * 2)

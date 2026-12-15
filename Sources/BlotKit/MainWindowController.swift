@@ -40,13 +40,38 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             window.setContentSize(NSSize(width: 960, height: height))
         }
         super.init(window: window)
+        window.appearance = AppDelegate.storedAppearance()
         window.delegate = self
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(preferencesDidChange(_:)),
+            name: Preferences.didChangeNotification,
+            object: nil
+        )
         applyWindowChrome()
         buildChrome()
         restoreSession()
     }
 
     public required init?(coder: NSCoder) { nil }
+
+    @objc private func preferencesDidChange(_ notification: Notification) {
+        for tab in tabs {
+            tab.applyPreferences()
+        }
+        refreshWordWrapMenuState()
+    }
+
+    @objc public func toggleWordWrap(_ sender: Any?) {
+        Preferences.shared.wordWrap.toggle()
+    }
+
+    private func refreshWordWrapMenuState() {
+        let item = NSApp.mainMenu?
+            .item(withTitle: "View")?.submenu?
+            .item(withTitle: "Word Wrap")
+        item?.state = Preferences.shared.wordWrap ? .on : .off
+    }
 
     /// The titlebar is transparent, so what shows behind the traffic lights is the
     /// window's own background. Painted with the strip's bar colour, the traffic
@@ -409,6 +434,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
         alert.addButton(withTitle: "Cancel")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.stringValue = tab.title
+        alert.window.appearance = AppDelegate.storedAppearance()
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }

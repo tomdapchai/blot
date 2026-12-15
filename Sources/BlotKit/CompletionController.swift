@@ -15,6 +15,14 @@ public final class CompletionController: NSObject {
     private var items: [String] = []
     private var partialRange: NSRange?
 
+    public var isEnabled = true {
+        didSet {
+            if !isEnabled {
+                dismiss()
+            }
+        }
+    }
+
     public init(textView: EditorTextView) {
         self.textView = textView
         super.init()
@@ -85,7 +93,7 @@ public final class CompletionController: NSObject {
     // MARK: - Presentation
 
     public func shouldShowPanel(hasMarkedText: Bool) -> Bool {
-        guard !hasMarkedText else { return false }
+        guard isEnabled, !hasMarkedText else { return false }
         guard let word = currentPartialWord(), word.count >= 2 else { return false }
         return !suggestions(forPrefix: word).isEmpty
     }

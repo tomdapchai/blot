@@ -42,12 +42,28 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Applies the stored appearance. `nil` hands the decision back to the system.
-    public static func applyAppearance() {
+    /// The appearance named by the preference. `nil` hands the decision back
+    /// to the system.
+    public static func storedAppearance() -> NSAppearance? {
         switch Preferences.shared.appearance {
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
-        case .system: NSApp.appearance = nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        case .system: return nil
+        }
+    }
+
+    /// Applies the stored appearance to the app's windows.
+    ///
+    /// Deliberately sets each window's `appearance` rather than
+    /// `NSApp.appearance`: on macOS 26 changing the global appearance while a
+    /// scroll view with overlay scrollers exists makes AppKit's appearance
+    /// backstop walk into an NSMenuItem and abort with an unrecognized
+    /// selector. Per-window appearance gives the same result and never
+    /// touches the broken app-level backstop.
+    public static func applyAppearance() {
+        let appearance = storedAppearance()
+        for window in NSApp.windows {
+            window.appearance = appearance
         }
     }
 
@@ -59,6 +75,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "Some notes could not be saved."
             alert.informativeText = "If you quit now, the changes that could not be written will be lost."
+            alert.window.appearance = AppDelegate.storedAppearance()
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit Anyway")
             return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow

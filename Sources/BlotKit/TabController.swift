@@ -44,7 +44,6 @@ public final class TabController: NSObject, EditorTextViewDelegate {
         textView.isContinuousSpellCheckingEnabled = Preferences.shared.spellCheck
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.textContainer?.widthTracksTextView = Preferences.shared.wordWrap
 
         textView.onSelectionChange = { [weak self] in self?.onStatusChange?() }
         scrollView.documentView = textView
@@ -55,6 +54,52 @@ public final class TabController: NSObject, EditorTextViewDelegate {
 
         autosave = AutosaveController { [weak self] in self?.saveNow() ?? true }
         completion = CompletionController(textView: textView)
+        applyPreferences()
+    }
+
+    /// Applies the current editor preferences to this tab. Called at creation
+    /// and whenever Preferences changes, so toggles and sliders take effect on
+    /// open notes instead of only on the next tab.
+    public func applyPreferences() {
+        let prefs = Preferences.shared
+        textView.applyTheme(fontSize: textView.fontSize, monospaced: prefs.monospacedFont)
+        textView.isContinuousSpellCheckingEnabled = prefs.spellCheck
+        textView.showsLineNumbers = prefs.showLineNumbers
+        completion?.isEnabled = prefs.autoComplete
+        applyWordWrap(prefs.wordWrap)
+    }
+
+    private func applyWordWrap(_ wrap: Bool) {
+        if wrap {
+            textView.isHorizontallyResizable = false
+            textView.autoresizingMask = [.width]
+            textView.textContainer?.widthTracksTextView = true
+            let available = scrollView.contentSize.width
+            textView.textContainer?.containerSize = NSSize(
+                width: available,
+                height: CGFloat.greatestFiniteMagnitude
+            )
+            if available > 1 {
+                textView.frame.size.width = available
+            }
+            scrollView.hasHorizontalScroller = false
+        } else {
+            textView.isHorizontallyResizable = true
+            textView.autoresizingMask = []
+            textView.textContainer?.widthTracksTextView = false
+            textView.textContainer?.containerSize = NSSize(
+                width: CGFloat.greatestFiniteMagnitude,
+                height: CGFloat.greatestFiniteMagnitude
+            )
+            // Force the text view to grow to its widest line so the horizontal
+            // scroller has somewhere to scroll to.
+            let used = textView.layoutManager?.usedRect(for: textView.textContainer!) ?? .zero
+            let width = max(scrollView.contentSize.width, used.width + textView.textContainerInset.width * 2)
+            textView.setFrameSize(NSSize(width: ceil(width), height: textView.frame.height))
+            scrollView.hasHorizontalScroller = true
+        }
+        textView.fitAttachmentsToWidth()
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     public var title: String { package.name }

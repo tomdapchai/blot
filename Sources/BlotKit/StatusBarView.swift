@@ -8,7 +8,7 @@ public final class StatusBarView: NSView {
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         label.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        label.textColor = NSColor(white: 0.35, alpha: 1)
+        label.textColor = Theme.statusBarTextColor()
         label.alignment = .right
         label.lineBreakMode = .byTruncatingHead
         addSubview(label)
@@ -22,10 +22,16 @@ public final class StatusBarView: NSView {
 
     public required init?(coder: NSCoder) { nil }
 
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        label.textColor = Theme.statusBarTextColor()
+        needsDisplay = true
+    }
+
     public override func draw(_ dirtyRect: NSRect) {
-        NSColor(white: 0.96, alpha: 1).setFill()
+        Theme.statusBarBackgroundColor().setFill()
         bounds.fill()
-        NSColor(white: 0.86, alpha: 1).setFill()
+        Theme.statusBarSeparatorColor().setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 

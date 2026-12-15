@@ -58,6 +58,14 @@ public enum Menus {
         viewMenu.addItem(withTitle: "Zoom Out", action: #selector(MainWindowController.zoomOut(_:)), keyEquivalent: "-")
         viewMenu.addItem(withTitle: "Actual Size", action: #selector(MainWindowController.actualSize(_:)), keyEquivalent: "0")
         viewMenu.addItem(.separator())
+        let wrapItem = NSMenuItem(
+            title: "Word Wrap",
+            action: #selector(MainWindowController.toggleWordWrap(_:)),
+            keyEquivalent: ""
+        )
+        wrapItem.state = Preferences.shared.wordWrap ? .on : .off
+        viewMenu.addItem(wrapItem)
+        viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "Larger Image", action: #selector(MainWindowController.growImage(_:)), keyEquivalent: String(UnicodeScalar(NSDownArrowFunctionKey)!))
         viewMenu.addItem(withTitle: "Smaller Image", action: #selector(MainWindowController.shrinkImage(_:)), keyEquivalent: String(UnicodeScalar(NSUpArrowFunctionKey)!))
         viewMenu.addItem(.separator())

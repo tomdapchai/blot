@@ -1,0 +1,81 @@
+import AppKit
+import NoteCore
+import Testing
+@testable import BlotKit
+
+@MainActor
+final class EditorBasicsTests {
+    private func makeEditor(text: String) -> EditorTextView {
+        let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        editor.textContainer?.containerSize = NSSize(width: 532, height: CGFloat.greatestFiniteMagnitude)
+        editor.textContainer?.widthTracksTextView = true
+        editor.setFrameSize(NSSize(width: 600, height: 400))
+        editor.setNote(Note(blocks: [.text(text)]))
+        editor.layoutSubtreeIfNeeded()
+        return editor
+    }
+
+    @Test func CurrentLineHighlightFollowsCaret() throws {
+        let editor = makeEditor(text: "one\ntwo\nthree")
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        let first = try #require(editor.currentLineHighlightRect())
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        let second = try #require(editor.currentLineHighlightRect())
+        editor.setSelectedRange(NSRange(location: 8, length: 0))
+        let third = try #require(editor.currentLineHighlightRect())
+
+        #expect(second.minY > first.minY)
+        #expect(third.minY > second.minY)
+        #expect(abs(first.height - second.height) < 0.5)
+        #expect(third.minY > first.maxY)
+        // The band spans the text column, starting after the gutter.
+        #expect(first.minX == editor.textContainerInset.width)
+    }
+
+    @Test func CurrentLineHighlightAppearsOnTrailingEmptyLine() throws {
+        let editor = makeEditor(text: "one\n")
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        let first = try #require(editor.currentLineHighlightRect())
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        let lineOne = try #require(editor.currentLineHighlightRect())
+        #expect(first.minY >= lineOne.maxY - 0.5)
+        #expect(first.height > 0)
+    }
+
+    @Test func CurrentLineHighlightOnEmptyDocument() throws {
+        let editor = makeEditor(text: "")
+        let rect = try #require(editor.currentLineHighlightRect())
+        #expect(rect.height > 0)
+        #expect(rect.width > 0)
+    }
+
+    @Test func ScrollWheelAppliesSpeedMultiplier() throws {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        let editor = EditorTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 4000))
+        scroll.documentView = editor
+        let lines = (1...300).map { "line \($0)" }.joined(separator: "\n")
+        editor.setNote(Note(blocks: [.text(lines)]))
+        editor.setFrameSize(NSSize(width: 400, height: 4000))
+        editor.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+
+        guard let cg = CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -10, wheel2: 0, wheel3: 0
+        ), let event = NSEvent(cgEvent: cg) else {
+            Issue.record("could not synthesize scroll event")
+            return
+        }
+
+        editor.scrollSpeedOverride = 2.0
+        editor.scrollWheel(with: event)
+        #expect(abs(clip.bounds.origin.y - 20) < 0.01)
+
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        editor.scrollSpeedOverride = 1.0
+        editor.scrollWheel(with: event)
+        #expect(abs(clip.bounds.origin.y - 10) < 0.01)
+    }
+}

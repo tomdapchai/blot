@@ -14,4 +14,43 @@ public enum Theme {
 
     public static func textColor() -> NSColor { .textColor }
     public static func backgroundColor() -> NSColor { .textBackgroundColor }
+
+    /// A colour that resolves against the view's effective appearance.
+    public static func adaptive(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    public static func gutterBackgroundColor() -> NSColor {
+        adaptive(light: NSColor(white: 0.96, alpha: 1), dark: NSColor(white: 0.155, alpha: 1))
+    }
+
+    public static func gutterSeparatorColor() -> NSColor {
+        adaptive(light: NSColor(white: 0.86, alpha: 1), dark: NSColor(white: 0.25, alpha: 1))
+    }
+
+    public static func lineNumberColor() -> NSColor {
+        adaptive(light: NSColor(white: 0.55, alpha: 1), dark: NSColor(white: 0.6, alpha: 1))
+    }
+
+    public static func statusBarBackgroundColor() -> NSColor {
+        adaptive(light: NSColor(white: 0.96, alpha: 1), dark: NSColor(white: 0.155, alpha: 1))
+    }
+
+    public static func statusBarSeparatorColor() -> NSColor {
+        adaptive(light: NSColor(white: 0.86, alpha: 1), dark: NSColor(white: 0.25, alpha: 1))
+    }
+
+    public static func statusBarTextColor() -> NSColor {
+        adaptive(light: NSColor(white: 0.35, alpha: 1), dark: NSColor(white: 0.72, alpha: 1))
+    }
+
+    /// Subtle band behind the visual line holding the caret, as a typing aid.
+    public static func currentLineColor() -> NSColor {
+        adaptive(
+            light: NSColor(calibratedRed: 0.94, green: 0.955, blue: 1.0, alpha: 1),
+            dark: NSColor(white: 0.185, alpha: 1)
+        )
+    }
 }

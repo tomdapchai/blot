@@ -185,6 +185,10 @@ public final class TabStripView: NSView {
             }
             return
         }
+        // The rest of the strip is the window's header: dragging it moves the
+        // window, rather than only the small titlebar area beside the traffic
+        // lights being draggable.
+        window?.performDrag(with: event)
     }
 
     public override func updateTrackingAreas() {
