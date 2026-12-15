@@ -133,17 +133,26 @@ public final class TabStripView: NSView {
     }
 
     private static func palette(for appearance: NSAppearance) -> Palette {
-        // Dark grey chrome in both appearances: the header stays a quiet dark
-        // band around the light writing surface, as requested.
-        _ = appearance
-        return Palette(
-            bar: NSColor(white: 0.19, alpha: 1),
-            activeTab: NSColor(white: 0.13, alpha: 1),
-            inactiveTab: NSColor(white: 0.19, alpha: 1),
-            separator: NSColor(white: 0.30, alpha: 1),
-            activeTitle: NSColor(white: 0.95, alpha: 1),
-            inactiveTitle: NSColor(white: 0.68, alpha: 1)
-        )
+        switch appearance.bestMatch(from: [.aqua, .darkAqua]) {
+        case .darkAqua:
+            return Palette(
+                bar: NSColor(white: 0.13, alpha: 1),
+                activeTab: NSColor(white: 0.25, alpha: 1),
+                inactiveTab: NSColor(white: 0.16, alpha: 1),
+                separator: NSColor(white: 0.28, alpha: 1),
+                activeTitle: NSColor(white: 0.95, alpha: 1),
+                inactiveTitle: NSColor(white: 0.62, alpha: 1)
+            )
+        default:
+            return Palette(
+                bar: NSColor(white: 0.92, alpha: 1),
+                activeTab: NSColor(white: 1.0, alpha: 1),
+                inactiveTab: NSColor(white: 0.88, alpha: 1),
+                separator: NSColor(white: 0.80, alpha: 1),
+                activeTitle: NSColor(white: 0.13, alpha: 1),
+                inactiveTitle: NSColor(white: 0.42, alpha: 1)
+            )
+        }
     }
 
     /// The bar's own colour, so the window can paint the titlebar behind the

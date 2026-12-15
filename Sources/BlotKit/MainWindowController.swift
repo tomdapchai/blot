@@ -75,26 +75,22 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     }
 
     /// The titlebar is transparent, so what shows behind the traffic lights is the
-    /// window's own background. Painted with the strip's bar colour, the traffic
-    /// lights sit on the same grey bar as the tabs instead of beside it.
+    /// window's own background: the dark grey header, constant in both themes.
     private func applyWindowChrome() {
         guard let window else { return }
-        window.backgroundColor = TabStripView.barColor(for: window.effectiveAppearance)
+        window.backgroundColor = Theme.headerBackgroundColor()
         window.titlebarAppearsTransparent = true
     }
 
     private func buildChrome() {
         guard let window, let content = window.contentView else { return }
 
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.view = tabStrip
-        // `.left` anchors the strip immediately after the traffic lights. With
-        // `.right` the strip was right-aligned into the middle of the titlebar,
-        // which is where the gap before the first tab came from.
-        accessory.layoutAttribute = .left
+        // The titlebar is the dark header (draggable, with the traffic lights).
+        // Tabs live in their own panel row below it, so they never have to
+        // share the dark header's contrast.
         tabStrip.delegate = self
-        window.addTitlebarAccessoryViewController(accessory)
-        sizeTabStrip()
+        tabStrip.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(tabStrip)
 
         container.translatesAutoresizingMaskIntoConstraints = false
         container.onAppearanceChange = { [weak self] in self?.applyWindowChrome() }
@@ -109,6 +105,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
 
         bannerHeight = banner.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
+            tabStrip.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            tabStrip.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            tabStrip.topAnchor.constraint(equalTo: content.topAnchor),
+            tabStrip.heightAnchor.constraint(equalToConstant: Theme.tabStripHeight),
             container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             container.topAnchor.constraint(equalTo: banner.bottomAnchor),
@@ -119,28 +119,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
             statusBar.heightAnchor.constraint(equalToConstant: 22),
             banner.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            banner.topAnchor.constraint(equalTo: content.topAnchor),
+            banner.topAnchor.constraint(equalTo: tabStrip.bottomAnchor),
             bannerHeight,
         ])
     }
 
     // MARK: - Session
-
-    /// The titlebar places the strip after the traffic lights but never resizes
-    /// it, so its width is recomputed from the window instead of hard-coded:
-    /// the tabs then lay themselves out from the strip's x = 0, next to the
-    /// lights, at every window size.
-    private func sizeTabStrip() {
-        guard let window else { return }
-        let left = tabStrip.convert(NSPoint.zero, to: nil).x
-        tabStrip.frame = NSRect(
-            x: tabStrip.frame.minX,
-            y: 0,
-            width: max(0, window.frame.width - left),
-            height: Theme.tabStripHeight
-        )
-        tabStrip.needsDisplay = true
-    }
 
     /// Gives the window the active tab's own undo manager, so Undo/Redo
     /// (which AppKit routes through the window) only ever touch the current
@@ -150,7 +134,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, T
     }
 
     public func windowDidResize(_ notification: Notification) {
-        sizeTabStrip()
         for tab in tabs {
             tab.dismissCompletion()
         }

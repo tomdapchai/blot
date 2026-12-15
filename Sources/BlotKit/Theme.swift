@@ -54,6 +54,12 @@ public enum Theme {
         adaptive(light: NSColor(white: 0.55, alpha: 1), dark: NSColor(white: 0.6, alpha: 1))
     }
 
+    /// The dark grey window header (titlebar) and footer share this colour in
+    /// both light and dark appearance.
+    public static func headerBackgroundColor() -> NSColor {
+        NSColor(white: 0.19, alpha: 1)
+    }
+
     public static func statusBarBackgroundColor() -> NSColor {
         NSColor(white: 0.19, alpha: 1)
     }
