@@ -33,6 +33,17 @@ final class EditorBasicsTests {
         #expect(abs(first.maxX - editor.bounds.width) < 0.01)
     }
 
+    @Test func CurrentLineHighlightCoversAllWrappedRowsOfTheLine() throws {
+        let editor = makeEditor(text: "first\n" + String(repeating: "word ", count: 80) + "\nlast")
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        let short = try #require(editor.currentLineHighlightRect())
+        editor.setSelectedRange(NSRange(location: 10, length: 0))
+        let wrapped = try #require(editor.currentLineHighlightRect())
+        #expect(wrapped.height > short.height * 2)
+        #expect(wrapped.minY >= short.maxY - 0.5)
+        #expect(abs(wrapped.maxX - editor.bounds.width) < 0.01)
+    }
+
     @Test func CurrentLineHighlightAppearsOnTrailingEmptyLine() throws {
         let editor = makeEditor(text: "one\n")
         editor.setSelectedRange(NSRange(location: 4, length: 0))

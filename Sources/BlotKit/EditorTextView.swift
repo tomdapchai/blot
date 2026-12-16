@@ -88,6 +88,17 @@ public final class EditorTextView: NSTextView {
         }
     }
 
+    /// Marks everything currently visible for repaint. Layout changes (typing,
+    /// wrapping, resizing, font changes) can shift the gutter numbers and move
+    /// the current-line band to a different rect; a full visible repaint is the
+    /// only reliable way to clear those custom-drawn pieces before redrawing
+    /// them, since TextKit's own invalidations only cover the text column.
+    private func invalidateVisibleBackground() {
+        let rect = visibleRect.width > 0 && visibleRect.height > 0 ? visibleRect : bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        setNeedsDisplay(rect)
+    }
+
     // NSTextView has two designated initializers. `init(frame:)` is the one that
     // builds the whole TextKit 1 stack, and AppKit routes it back through
     // `init(frame:textContainer:)` on the dynamic class, so the container form
@@ -158,6 +169,7 @@ public final class EditorTextView: NSTextView {
         }
         backgroundColor = Theme.backgroundColor()
         updateCurrentLineHighlight()
+        invalidateVisibleBackground()
     }
 
     private func paragraphStyle(lineHeightMultiple: CGFloat) -> NSParagraphStyle {
@@ -216,6 +228,7 @@ public final class EditorTextView: NSTextView {
             fitAttachmentsToWidth()
         }
         updateCurrentLineHighlight()
+        invalidateVisibleBackground()
     }
 
     /// Gives every "fit to width" image a concrete width for the current column,
@@ -296,6 +309,7 @@ public final class EditorTextView: NSTextView {
         }
         needsDisplay = true
         updateCurrentLineHighlight()
+        invalidateVisibleBackground()
     }
 
     public override func drawBackground(in rect: NSRect) {
@@ -325,7 +339,12 @@ public final class EditorTextView: NSTextView {
         }
 
         let ns = storage.string as NSString
-        let containerRect = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        // Line numbers are painted in the gutter, outside TextKit's own dirty
+        // rects. Always derive them from the visible rows, letting AppKit clip
+        // to the dirty region, so a partial repaint can never leave shifted or
+        // stale numbers behind.
+        let visible = visibleRect.width > 0 && visibleRect.height > 0 ? visibleRect : rect
+        let containerRect = visible.offsetBy(dx: -origin.x, dy: -origin.y)
         let visibleGlyphs = layoutManager.glyphRange(forBoundingRect: containerRect, in: container)
         guard visibleGlyphs.length > 0 else { return }
 
@@ -385,38 +404,68 @@ public final class EditorTextView: NSTextView {
         let selection = selectedRange()
         let location = min(max(0, selection.location), storage.length)
 
-        func fragment(forGlyph glyph: Int) -> NSRect {
+        func fragmentRect(forGlyph glyph: Int) -> NSRect {
             layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         }
 
-        let fragment: NSRect
+        let ns = storage.string as NSString
+        let band: NSRect
         if storage.length == 0 {
             layoutManager.ensureLayout(for: container)
             let extra = layoutManager.extraLineFragmentRect
-            fragment = extra.height > 0
+            band = extra.height > 0
                 ? extra
                 : NSRect(x: 0, y: 0, width: width, height: layoutManager.defaultLineHeight(for: font ?? NSFont.systemFont(ofSize: fontSize)))
         } else if location == storage.length,
-                  (storage.string as NSString).character(at: storage.length - 1) == 0x0A {
+                  ns.character(at: storage.length - 1) == 0x0A {
             layoutManager.ensureLayout(for: container)
             let extra = layoutManager.extraLineFragmentRect
             if extra.height > 0 {
-                fragment = extra
+                band = extra
             } else {
                 let glyph = layoutManager.glyphIndexForCharacter(at: storage.length - 1)
-                fragment = self.fragment(forGlyph: glyph, layoutManager)
+                band = self.fragment(forGlyph: glyph, layoutManager)
             }
-        } else if location < storage.length {
-            fragment = self.fragment(forGlyph: layoutManager.glyphIndexForCharacter(at: location), layoutManager)
         } else {
-            fragment = self.fragment(forGlyph: layoutManager.glyphIndexForCharacter(at: storage.length - 1), layoutManager)
+            // Highlight the whole logical line, including every wrapped visual
+            // row, rather than only the fragment under the caret.
+            var lineStart = 0
+            var lineEnd = 0
+            var contentsEnd = 0
+            ns.getLineStart(
+                &lineStart,
+                end: &lineEnd,
+                contentsEnd: &contentsEnd,
+                for: NSRange(location: min(location, ns.length), length: 0)
+            )
+            let range: NSRange
+            if contentsEnd > lineStart {
+                range = NSRange(location: lineStart, length: contentsEnd - lineStart)
+            } else if lineStart < storage.length {
+                // Blank line: include its newline glyph so the fragment exists.
+                range = NSRange(location: lineStart, length: 1)
+            } else {
+                range = NSRange(location: lineStart, length: 0)
+            }
+            let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            if glyphRange.length > 0 {
+                let first = fragmentRect(forGlyph: glyphRange.location)
+                let last = fragmentRect(forGlyph: NSMaxRange(glyphRange) - 1)
+                let minY = min(first.minY, last.minY)
+                let maxY = max(first.maxY, last.maxY)
+                band = NSRect(x: 0, y: minY, width: width, height: maxY - minY)
+            } else if location < storage.length {
+                band = self.fragment(forGlyph: layoutManager.glyphIndexForCharacter(at: location), layoutManager)
+            } else {
+                band = self.fragment(forGlyph: layoutManager.glyphIndexForCharacter(at: storage.length - 1), layoutManager)
+            }
         }
 
         return NSRect(
             x: startX,
-            y: fragment.minY + origin.y,
+            y: band.minY + origin.y,
             width: width,
-            height: fragment.height
+            height: band.height
         )
     }
 
@@ -425,7 +474,11 @@ public final class EditorTextView: NSTextView {
     }
 
     private func drawCurrentLineHighlight(in rect: NSRect) {
-        guard let lineRect = currentLineHighlightRect(), lineRect.intersects(rect) else { return }
+        let lineRect = currentLineHighlightRect()
+        // Remember exactly what was painted so the next caret move invalidates
+        // the real band, not a rect computed from an older layout.
+        highlightedLineRect = lineRect
+        guard let lineRect, lineRect.intersects(rect) else { return }
         // Do not paint over the gutter; the highlight belongs to the page.
         Theme.currentLineColor().setFill()
         lineRect.intersection(rect).fill()
@@ -458,6 +511,7 @@ public final class EditorTextView: NSTextView {
         setSelectedRange(NSRange(location: 0, length: 0))
         clearUndo()
         updateCurrentLineHighlight()
+        invalidateVisibleBackground()
     }
 
     public func noteContents() -> Note {
@@ -727,7 +781,8 @@ public final class EditorTextView: NSTextView {
         layoutManager?.invalidateDisplay(forCharacterRange: range)
         // Growing or shrinking an image moves everything below it, and the
         // invalidated rect was computed from the old size, so repaint the view.
-        needsDisplay = true
+        updateCurrentLineHighlight()
+        invalidateVisibleBackground()
         editorDelegate?.editorTextDidChange(self)
     }
 
@@ -1054,6 +1109,7 @@ public final class EditorTextView: NSTextView {
         if showsLineNumbers, neededDigits != gutterDigits {
             updateGutterWidth()
         }
+        invalidateVisibleBackground()
         editorDelegate?.editorTextDidChange(self)
         onSelectionChange?()
     }

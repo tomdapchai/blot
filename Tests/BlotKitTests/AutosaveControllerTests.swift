@@ -100,8 +100,12 @@ final class AutosaveControllerTests {
         }
         controller.markDirty()
 
-        try? await Task.sleep(for: .milliseconds(400))
-
+        // Wait for at least two attempts rather than asserting after one
+        // fixed sleep: the main run loop is shared with the rest of the suite.
+        let deadline = Date().addingTimeInterval(2)
+        while attempts < 2, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
         #expect(attempts >= 2)          // retried by the periodic timer
         #expect(controller.isDirty)
     }
